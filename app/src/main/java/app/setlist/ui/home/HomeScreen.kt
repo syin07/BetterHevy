@@ -25,6 +25,7 @@ import androidx.lifecycle.viewModelScope
 import app.setlist.WriteQueue
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.model.Workout
+import app.setlist.platform.rememberNotificationPermissionGate
 import app.setlist.ui.common.TestTags
 import app.setlist.ui.common.appViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,6 +51,8 @@ class HomeViewModel(
 fun HomeScreen(onOpenWorkout: () -> Unit) {
     val vm = appViewModel { HomeViewModel(it.workouts, it.writes) }
     val active by vm.activeWorkout.collectAsStateWithLifecycle()
+    val askNotificationPermission =
+        rememberNotificationPermissionGate(onResumeAfterRecreation = { vm.startOrResume(onOpenWorkout) })
 
     Scaffold(topBar = { TopAppBar(title = { Text("Setlist") }) }) { padding ->
         Column(
@@ -61,7 +64,14 @@ fun HomeScreen(onOpenWorkout: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Button(
-                onClick = { vm.startOrResume(onOpenWorkout) },
+                onClick = {
+                    // Only starting a new workout asks; resuming goes straight in.
+                    if (active == null) {
+                        askNotificationPermission { vm.startOrResume(onOpenWorkout) }
+                    } else {
+                        vm.startOrResume(onOpenWorkout)
+                    }
+                },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag(TestTags.START_WORKOUT),
             ) {
                 Text(

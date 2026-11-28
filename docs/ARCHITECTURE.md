@@ -83,6 +83,7 @@ Rules:
 - View models are created with `appViewModel { SomeViewModel(it.workouts, it.writes) }` and expose `StateFlow`s.
 - Timers are computed from stored timestamps (`rememberElapsedSeconds`), so they are right after a restart.
 - A notification opens a screen by starting `MainActivity` with the extra `MainActivity.EXTRA_OPEN` (`OPEN_WORKOUT` or `OPEN_HOME`); `SetlistRoot` navigates there once.
+- Every notification's `PendingIntent` uses its notification id as request code, so one notification's extras never overwrite another's.
 
 ## Permissions
 

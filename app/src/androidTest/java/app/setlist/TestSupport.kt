@@ -22,6 +22,8 @@ object TestSupport {
         container.writes.run {
             container.database.clearAllTables()
             container.exercises.seedBuiltInsIfNeeded()
+            // UI tests must never meet the system permission dialog.
+            container.settings.setNotificationPermissionAsked()
         }
     }
 

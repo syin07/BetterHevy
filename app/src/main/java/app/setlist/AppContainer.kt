@@ -6,6 +6,7 @@ import app.setlist.data.ExerciseRepository
 import app.setlist.data.SettingsRepository
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.db.SetlistDatabase
+import app.setlist.platform.WorkoutNotifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,7 +30,19 @@ class AppContainer(
     val exercises = ExerciseRepository(database, clock)
     val workouts = WorkoutRepository(database, clock)
 
+    /** Test hook: when set, overrides whether the workout notification may be posted. */
+    @Volatile
+    var canPostOverride: Boolean? = null
+
+    val workoutNotifier = WorkoutNotifier(
+        context,
+        workouts,
+        appScope,
+        canPost = { canPostOverride ?: WorkoutNotifier.defaultCanPost(context) },
+    )
+
     fun onAppStart() {
+        workoutNotifier.start()
         // Through the queue, so the library is in place before any user write runs.
         writes.post { exercises.seedBuiltInsIfNeeded() }
     }
