@@ -234,4 +234,9 @@ object TestTags {
     fun exerciseNote(exerciseIndex: Int) = "exercise_note_$exerciseIndex"
 
     fun columnHeader(exerciseIndex: Int, field: String) = "column_header_${exerciseIndex}_$field"
+
+    // Records on the workout screen (SAN-168).
+    fun prBadge(exerciseIndex: Int, setIndex: Int) = "pr_badge_${exerciseIndex}_$setIndex"
+
+    fun confetti(exerciseIndex: Int, setIndex: Int) = "confetti_${exerciseIndex}_$setIndex"
 }

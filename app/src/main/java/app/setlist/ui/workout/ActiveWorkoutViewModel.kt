@@ -15,16 +15,21 @@ import app.setlist.data.model.WorkoutDetail
 import app.setlist.platform.RestTimer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import java.util.concurrent.ConcurrentHashMap
 
 /** What the active workout screen shows. */
 sealed interface ActiveWorkoutState {
@@ -78,6 +83,7 @@ class ActiveWorkoutViewModel(
                     if (detail == null) ActiveWorkoutState.None else ActiveWorkoutState.Active(detail, version, units)
                 }
                     .distinctUntilChanged()
+                    .onEach { checkPendingCelebrations(it) }
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveWorkoutState.Loading)
@@ -112,9 +118,52 @@ class ActiveWorkoutViewModel(
     fun setDone(setId: Long, done: Boolean) {
         // A rest starts only when a set that was open really becomes done.
         val exerciseId = if (done) exerciseIdOfOpenSet(setId) else null
-        writes.post {
+        if (!done) pendingCelebrations.remove(setId)
+        // At most one pending celebration per set: a double tap on an open set celebrates once.
+        val pending = if (exerciseId != null && !pendingCelebrations.containsKey(setId)) PendingCelebration() else null
+        if (pending != null) pendingCelebrations[setId] = pending
+        val seq = writes.post {
             val changed = workouts.setDone(setId, done)
             if (changed && exerciseId != null) startRest(exerciseId)
+            // Celebration (PRD 4.8): only the setting is read here; the stored record is read
+            // from the snapshot that includes this write.
+            if (changed && pending != null) {
+                try {
+                    pending.enabled = settings.celebrationsEnabled()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("ActiveWorkout", "could not read the celebrations setting", e)
+                }
+            }
+        }
+        pending?.seq = seq
+    }
+
+    private class PendingCelebration {
+        @Volatile var seq = Long.MAX_VALUE
+
+        @Volatile var enabled = false
+    }
+
+    private val pendingCelebrations = ConcurrentHashMap<Long, PendingCelebration>()
+
+    private val _celebrations = MutableSharedFlow<CelebrationEvent>(extraBufferCapacity = 16)
+
+    /** One event per tick that left its set holding a record. Nothing is replayed to late collectors. */
+    val celebrations: SharedFlow<CelebrationEvent> = _celebrations.asSharedFlow()
+
+    /** Looks at each pending tick in the first snapshot that includes its write. */
+    private fun checkPendingCelebrations(s: ActiveWorkoutState) {
+        if (pendingCelebrations.isEmpty()) return
+        if (s !is ActiveWorkoutState.Active) return
+        val sets = s.detail.exercises.flatMap { it.sets }.associateBy { it.id }
+        pendingCelebrations.entries.toList().forEach { (setId, pending) ->
+            if (s.version < pending.seq) return@forEach
+            pendingCelebrations.remove(setId)
+            val set = sets[setId] ?: return@forEach
+            val record = set.prType
+            if (pending.enabled && set.done && record != null) _celebrations.tryEmit(CelebrationEvent(setId, record))
         }
     }
 
@@ -176,6 +225,7 @@ class ActiveWorkoutViewModel(
     }
 
     fun deleteSet(setId: Long) {
+        pendingCelebrations.remove(setId)
         writes.post { workouts.deleteSet(setId) }
     }
 
@@ -190,6 +240,7 @@ class ActiveWorkoutViewModel(
     fun discardWorkout() {
         val workoutId = activeWorkoutId() ?: return
         _finishPrompt.value = null
+        pendingCelebrations.clear()
         writes.post {
             workouts.deleteWorkout(workoutId)
             endRest()
@@ -207,7 +258,10 @@ class ActiveWorkoutViewModel(
         writes.post(
             write = {
                 val result = workouts.finishWorkout(workoutId)
-                if (result is FinishResult.Finished) endRest()
+                if (result is FinishResult.Finished) {
+                    pendingCelebrations.clear()
+                    endRest()
+                }
                 result
             },
             then = { if (it is FinishResult.Finished) onFinished() },

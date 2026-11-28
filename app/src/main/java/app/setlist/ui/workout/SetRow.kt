@@ -2,6 +2,7 @@ package app.setlist.ui.workout
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -109,9 +110,13 @@ internal fun SetRow(
             }
         },
     ) {
+        val burst = LocalCelebrationBursts.current.active[set.id]
+        val prName = if (set.done) prName(set.prType, columns) else null
+        Box(modifier = Modifier.fillMaxWidth().background(rowColor)) {
+        Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().background(rowColor).padding(vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         ) {
             Text(
                 "${setIndex + 1}",
@@ -162,6 +167,19 @@ internal fun SetRow(
                         }
                     },
             )
+        }
+        if (prName != null) {
+            PrBadge(prName, TestTags.prBadge(exerciseIndex, setIndex), SetNumberWidth)
+        }
+        }
+        if (burst != null) {
+            val bursts = LocalCelebrationBursts.current
+            ConfettiBurst(
+                burst = burst,
+                onDone = { bursts.end(set.id, burst) },
+                modifier = Modifier.matchParentSize().testTag(TestTags.confetti(exerciseIndex, setIndex)),
+            )
+        }
         }
     }
 }
