@@ -199,7 +199,7 @@ class WorkoutSummaryTest {
         lifting()
         launch {
             finishThroughUi()
-            val lb = FieldCodec.format(FieldType.WEIGHT, 480.0, imperial)
+            val lb = "1,058.22" // 480 kg, grouped in thousands
             compose.onNodeWithTag(TestTags.SUMMARY_VOLUME).assertTextContains("$lb lb", substring = true)
         }
         val firstId = finishedId()
