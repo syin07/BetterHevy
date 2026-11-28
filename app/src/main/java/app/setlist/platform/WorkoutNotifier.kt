@@ -15,6 +15,7 @@ import app.setlist.MainActivity
 import app.setlist.R
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.model.Workout
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicReference
@@ -30,6 +31,7 @@ class WorkoutNotifier(
     private val workouts: WorkoutRepository,
     private val scope: CoroutineScope,
     private val canPost: () -> Boolean = { defaultCanPost(context) },
+    private val notificationId: Int = NotificationChannels.NOTIFICATION_WORKOUT,
 ) {
     private val context = context.applicationContext
     private val latest = AtomicReference<Workout?>(null)
@@ -41,9 +43,15 @@ class WorkoutNotifier(
             workouts.activeWorkout.collect { workout ->
                 latest.set(workout)
                 apply()
+                firstApply.complete(Unit)
             }
         }
     }
+
+    private val firstApply = CompletableDeferred<Unit>()
+
+    /** Suspends until the first state has been applied after [start]. */
+    suspend fun awaitFirstApply() = firstApply.await()
 
     /** Re-evaluates at once, for example after the permission dialog closed. */
     fun refresh() {
@@ -57,10 +65,10 @@ class WorkoutNotifier(
                 val manager = NotificationManagerCompat.from(context)
                 val workout = latest.get()
                 if (workout == null || !workout.isActive || !canPost()) {
-                    manager.cancel(NotificationChannels.NOTIFICATION_WORKOUT)
+                    manager.cancel(notificationId)
                 } else {
                     NotificationChannels.ensureCreated(context)
-                    manager.notify(NotificationChannels.NOTIFICATION_WORKOUT, build(workout))
+                    manager.notify(notificationId, build(workout))
                 }
             } catch (e: SecurityException) {
                 // Permission withdrawn between the check and the post: nothing to show.
@@ -71,7 +79,7 @@ class WorkoutNotifier(
     internal fun build(workout: Workout): Notification {
         val pending = PendingIntent.getActivity(
             context,
-            0,
+            notificationId, // request code: see ARCHITECTURE.md, UI
             openWorkoutIntent(context),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )

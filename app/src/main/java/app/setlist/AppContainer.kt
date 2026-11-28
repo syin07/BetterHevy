@@ -30,7 +30,16 @@ class AppContainer(
     val exercises = ExerciseRepository(database, clock)
     val workouts = WorkoutRepository(database, clock)
 
-    val workoutNotifier = WorkoutNotifier(context, workouts, appScope)
+    /** Test hook: when set, overrides whether the workout notification may be posted. */
+    @Volatile
+    var canPostOverride: Boolean? = null
+
+    val workoutNotifier = WorkoutNotifier(
+        context,
+        workouts,
+        appScope,
+        canPost = { canPostOverride ?: WorkoutNotifier.defaultCanPost(context) },
+    )
 
     fun onAppStart() {
         workoutNotifier.start()

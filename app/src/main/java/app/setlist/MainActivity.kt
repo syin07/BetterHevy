@@ -27,6 +27,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Recovers a swiped-away notification or a permission granted in system Settings.
+        (applicationContext as SetlistApp).container.workoutNotifier.refresh()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

@@ -3,6 +3,8 @@ package app.setlist.platform
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.setlist.FakeClock
@@ -41,9 +43,11 @@ class WorkoutNotifierTest {
     @Before
     fun setUp() {
         TestSupport.resetApp()
-        InstrumentationRegistry.getInstrumentation().uiAutomation
-            .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
-        manager.cancel(NotificationChannels.NOTIFICATION_WORKOUT)
+        if (Build.VERSION.SDK_INT >= 33) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        manager.cancel(TEST_ID)
         db = TestSupport.inMemoryDatabase()
         val clock = FakeClock(System.currentTimeMillis() - 60_000)
         workouts = WorkoutRepository(db, clock)
@@ -54,12 +58,14 @@ class WorkoutNotifierTest {
     @After
     fun tearDown() {
         scope.cancel()
-        manager.cancel(NotificationChannels.NOTIFICATION_WORKOUT)
+        manager.cancel(TEST_ID)
         db.close()
     }
 
-    private fun workoutNotification() =
-        manager.activeNotifications.firstOrNull { it.id == NotificationChannels.NOTIFICATION_WORKOUT }
+    private fun notifier(canPost: () -> Boolean = { WorkoutNotifier.defaultCanPost(context) }) =
+        WorkoutNotifier(context, workouts, scope, canPost, TEST_ID)
+
+    private fun workoutNotification() = manager.activeNotifications.firstOrNull { it.id == TEST_ID }
 
     private fun title() = workoutNotification()?.notification?.extras?.getCharSequence("android.title")?.toString()
 
@@ -74,7 +80,7 @@ class WorkoutNotifierTest {
 
     @Test
     fun notificationFollowsTheWorkoutThroughRenameAndFinish() = runBlocking {
-        WorkoutNotifier(context, workouts, scope).start()
+        notifier().start()
 
         val id = workouts.startWorkout("Leg day")
         waitUntil("posted with the workout name") { title() == "Leg day" }
@@ -104,7 +110,7 @@ class WorkoutNotifierTest {
 
     @Test
     fun withoutPermissionNothingIsPostedAndNothingThrows() = runBlocking {
-        WorkoutNotifier(context, workouts, scope, canPost = { false }).start()
+        notifier(canPost = { false }).start()
 
         val id = workouts.startWorkout("Quiet day")
         workouts.renameWorkout(id, "Still quiet")
@@ -122,7 +128,7 @@ class WorkoutNotifierTest {
     @Test
     fun refreshPostsOnceThePermissionIsAvailable() = runBlocking {
         var allowed = false
-        val notifier = WorkoutNotifier(context, workouts, scope, canPost = { allowed })
+        val notifier = notifier(canPost = { allowed })
         notifier.start()
         workouts.startWorkout("Late grant")
         Thread.sleep(500)
@@ -143,6 +149,30 @@ class WorkoutNotifierTest {
             workouts.startWorkout("Tap me")
             workouts.activeWorkout.first()!!
         }
-        assertNotNull(WorkoutNotifier(context, workouts, scope, canPost = { false }).build(workout).contentIntent)
+        assertNotNull(notifier(canPost = { false }).build(workout).contentIntent)
+    }
+
+    @Test
+    fun notificationComesBackWhenTheProcessStartsAgainWithAWorkoutInProgress() = runBlocking {
+        workouts.startWorkout("Survivor")
+        // A fresh notifier, as after a restart: nothing was posted before it.
+        val restarted = notifier()
+        restarted.start()
+        restarted.awaitFirstApply()
+        waitUntil("posted after restart") { title() == "Survivor" }
+    }
+
+    @Test
+    fun bootReceiverIsRegisteredForBootCompleted() {
+        val receivers = context.packageManager.queryBroadcastReceivers(
+            Intent(Intent.ACTION_BOOT_COMPLETED).setPackage(context.packageName),
+            0,
+        )
+        assertTrue(receivers.any { it.activityInfo.name == BootReceiver::class.java.name })
+    }
+
+    private companion object {
+        /** Not the app's own id, so the installed app's notifier cannot cancel it. */
+        const val TEST_ID = 100
     }
 }
