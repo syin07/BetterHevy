@@ -33,6 +33,21 @@ if [ "${SETLIST_EMU_LOCKED:-}" != "1" ]; then
   ' "$LOCK_HOME/emu-test.flock" "$DIR/emu-test.sh" "$@"
 fi
 
+# Worktrees created before the file lock existed still run a version of this script
+# that uses a lock directory. Take that lock too, so old and new versions exclude each
+# other. (Remove this block once no such worktree is left.)
+OLD_LOCK="$HOME/.cache/setlist/emu-test.lock"
+while ! mkdir "$OLD_LOCK" 2>/dev/null; do
+  holder="$(cat "$OLD_LOCK/pid" 2>/dev/null || echo "")"
+  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+    rm -rf "$OLD_LOCK"
+    continue
+  fi
+  sleep 5
+done
+echo $$ > "$OLD_LOCK/pid"
+trap 'rm -rf "$OLD_LOCK"' EXIT
+
 # Start (or create) the emulator while holding the lock, so two runs cannot both do it.
 "$DIR/emulator.sh" start test
 
