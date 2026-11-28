@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.setlist.ui.common.TestTags
 import kotlin.math.abs
@@ -150,11 +152,35 @@ fun LineChart(
 ) {
     var selected by remember(points) { mutableStateOf<Int?>(null) }
     val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
     val line = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val surface = MaterialTheme.colorScheme.surface
     val small = MaterialTheme.typography.labelSmall
+    // The left gutter is as wide as the widest value label, so labels never meet the line.
+    val gutterPx = remember(points, small, density) {
+        if (points.isEmpty()) {
+            0f
+        } else {
+            val lo = points.minOf { it.value }
+            val hi = points.maxOf { it.value }
+            val levels = if (hi == lo) listOf(hi) else listOf(hi, (hi + lo) / 2, lo)
+            levels.maxOf { measurer.measure(valueLabel(it), small).size.width } + with(density) { 8.dp.toPx() }
+        }
+    }
+    val labelHPx = remember(small) { measurer.measure("0", small).size.height.toFloat() }
+    fun geometry(width: Float, height: Float, d: Density) = with(d) {
+        LineGeometry(
+            points = points,
+            width = width,
+            height = height,
+            leftInset = gutterPx,
+            rightInset = 16.dp.toPx(),
+            topInset = labelHPx / 2 + 8.dp.toPx(),
+            bottomInset = labelHPx + 16.dp.toPx(),
+        )
+    }
     Column(modifier) {
         Canvas(
             Modifier
@@ -165,32 +191,30 @@ fun LineChart(
                     contentDescription = description
                     chartValues = points.map { it.value }
                 }
-                .pointerInput(points) {
+                .pointerInput(points, gutterPx) {
                     detectTapGestures { tap ->
                         if (points.isEmpty()) return@detectTapGestures
-                        val g = LineGeometry(points, size.width.toFloat(), size.height.toFloat(), 0f, 0f, 16.dp.toPx())
+                        val g = geometry(size.width.toFloat(), size.height.toFloat(), this)
                         selected = points.indices.minByOrNull { abs(g.x(it) - tap.x) }
                     }
                 },
         ) {
             if (points.isEmpty()) return@Canvas
-            val labelH = measurer.measure("0", small).size.height.toFloat()
-            val inset = labelH + 12.dp.toPx()
-            val g = LineGeometry(points, size.width, size.height, inset, inset, 16.dp.toPx())
+            val g = geometry(size.width, size.height, this)
             g.gridValues().forEach { v ->
                 val y = g.y(v)
-                drawLine(grid, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+                drawLine(grid, Offset(gutterPx, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
                 drawText(
                     measurer.measure(valueLabel(v), small.copy(color = muted)),
-                    topLeft = Offset(4.dp.toPx(), y - labelH - 2.dp.toPx()),
+                    topLeft = Offset(4.dp.toPx(), y - labelHPx / 2),
                 )
             }
             val first = measurer.measure(dateLabel(points.first().timeMs), small.copy(color = muted))
             val last = measurer.measure(dateLabel(points.last().timeMs), small.copy(color = muted))
-            val dateY = size.height - labelH - 2.dp.toPx()
-            drawText(first, topLeft = Offset(4.dp.toPx(), dateY))
+            val dateY = size.height - labelHPx - 2.dp.toPx()
+            drawText(first, topLeft = Offset(gutterPx, dateY))
             if (points.size > 1) {
-                drawText(last, topLeft = Offset((size.width - last.size.width - 4.dp.toPx()).coerceAtLeast(0f), dateY))
+                drawText(last, topLeft = Offset((size.width - last.size.width - 4.dp.toPx()).coerceAtLeast(gutterPx), dateY))
                 val path = Path()
                 points.forEachIndexed { i, p ->
                     if (i == 0) path.moveTo(g.x(i), g.y(p.value)) else path.lineTo(g.x(i), g.y(p.value))
@@ -223,24 +247,28 @@ fun LineChart(
     }
 }
 
-/** Where points sit inside a chart of the given size. Points are placed by date. */
+/** Where points sit inside a chart of the given size, all insets in pixels. Points are placed by date. */
 private class LineGeometry(
     private val points: List<ChartPoint>,
     private val width: Float,
     height: Float,
+    private val leftInset: Float,
+    private val rightInset: Float,
     topInset: Float,
     bottomInset: Float,
-    private val sideInset: Float,
 ) {
     private val t0 = points.first().timeMs
     private val t1 = points.last().timeMs
     private val lo = points.minOf { it.value }
     private val hi = points.maxOf { it.value }
-    val top = topInset + 8f
-    val bottom = (height - bottomInset - 8f).coerceAtLeast(top + 1f)
+    val top = topInset
+    val bottom = (height - bottomInset).coerceAtLeast(top + 1f)
 
-    fun x(i: Int): Float =
-        if (t1 == t0) width / 2 else sideInset + (points[i].timeMs - t0).toFloat() / (t1 - t0) * (width - 2 * sideInset)
+    fun x(i: Int): Float {
+        val left = leftInset
+        val right = width - rightInset
+        return if (t1 == t0) (left + right) / 2 else left + (points[i].timeMs - t0).toFloat() / (t1 - t0) * (right - left)
+    }
 
     fun y(v: Double): Float =
         if (hi == lo) (top + bottom) / 2 else (bottom - (v - lo) / (hi - lo) * (bottom - top)).toFloat()

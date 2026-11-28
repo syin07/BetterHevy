@@ -58,6 +58,9 @@ object TestTags {
     const val GRAPH_SINGLE = "graph_single_value"
     const val GRAPH_EMPTY = "graph_empty"
     const val GRAPH_RANGE_EMPTY = "graph_range_empty"
+    const val GRAPH_MISSING = "graph_missing"
+    const val GRAPH_NO_METRIC = "graph_no_metric"
+    const val GRAPH_RANGE_SINGLE = "graph_range_single"
     const val GRAPH_RECENT = "graph_recent_sets"
 
     /** Prefix of every exercise row on the Progress tab; the full tag ends with the exercise name. */

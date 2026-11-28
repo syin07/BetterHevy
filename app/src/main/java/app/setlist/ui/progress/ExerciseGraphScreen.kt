@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -82,6 +83,13 @@ data class GraphUiState(
     val recent: List<RecentWorkoutUi>,
 )
 
+/** What the graph screen has: still loading, no such exercise, or the exercise's data. */
+sealed interface GraphLoad {
+    data object Loading : GraphLoad
+    data object Missing : GraphLoad
+    data class Ready(val state: GraphUiState) : GraphLoad
+}
+
 class ExerciseGraphViewModel(
     exerciseId: Long,
     progress: ProgressRepository,
@@ -99,14 +107,13 @@ class ExerciseGraphViewModel(
         chosenRange.value = range
     }
 
-    /** Null until loaded, or when the exercise does not exist. */
-    val state: StateFlow<GraphUiState?> = combine(
+    val state: StateFlow<GraphLoad> = combine(
         progress.exerciseHistory(exerciseId),
         settings.unitPrefs,
         chosenMetric,
         chosenRange,
     ) { history, units, metricChoice, range ->
-        history ?: return@combine null
+        history ?: return@combine GraphLoad.Missing
         val allSets = history.points.flatMap { it.sets }
         val metrics = Metrics.available(allSets)
         val metric = metricChoice?.takeIf { it in metrics } ?: metrics.firstOrNull()
@@ -116,7 +123,7 @@ class ExerciseGraphViewModel(
         } else {
             history.points.mapNotNull { p -> Metrics.value(metric, p.sets)?.let { ChartPoint(p.startedAt, it) } }
         }
-        GraphUiState(
+        GraphLoad.Ready(GraphUiState(
             name = history.name,
             columns = history.columns,
             units = units,
@@ -129,10 +136,10 @@ class ExerciseGraphViewModel(
             records = Records.bests(allSets),
             recent = history.points.takeLast(RECENT_WORKOUTS).reversed()
                 .map { RecentWorkoutUi(it.workoutId, it.startedAt, it.sets) },
-        )
+        ))
     }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GraphLoad.Loading)
 
     private companion object {
         const val DAY_MS = 86_400_000L
@@ -147,7 +154,7 @@ fun ExerciseGraphScreen(exerciseId: Long, onBack: () -> Unit) {
         ExerciseGraphViewModel(exerciseId, it.progress, it.settings, it.clock)
     }
     val state by vm.state.collectAsStateWithLifecycle()
-    val s = state
+    val s = (state as? GraphLoad.Ready)?.state
 
     Scaffold(
         modifier = Modifier.testTag(TestTags.GRAPH_SCREEN),
@@ -163,7 +170,17 @@ fun ExerciseGraphScreen(exerciseId: Long, onBack: () -> Unit) {
         },
     ) { padding ->
         when {
-            s == null -> Unit
+            state is GraphLoad.Loading -> Unit
+            s == null -> Column(
+                Modifier.fillMaxSize().padding(padding).testTag(TestTags.GRAPH_MISSING),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text("This exercise no longer exists.", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = onBack, modifier = Modifier.padding(top = 16.dp).heightIn(min = 48.dp)) {
+                    Text("Back to Progress")
+                }
+            }
             s.workoutCount == 0 -> EmptyState(
                 iconRes = R.drawable.ic_chart,
                 title = "Nothing logged yet",
@@ -192,8 +209,15 @@ private fun GraphContent(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (s.workoutCount < 2 || metric == null) {
-            SingleValue(s)
+        if (s.workoutCount < 2) {
+            SingleValue(s, TestTags.GRAPH_SINGLE, "Log this exercise again to see a trend.", date = null)
+        } else if (metric == null) {
+            Text(
+                "Nothing to chart for this exercise yet.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().testTag(TestTags.GRAPH_NO_METRIC),
+            )
         } else {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -221,15 +245,18 @@ private fun GraphContent(
                     )
                 }
             }
-            if (s.series.size < 2) {
-                Text(
-                    "No more than one workout in this range.",
+            when (s.series.size) {
+                0 -> Text(
+                    "No workouts in this range.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp).testTag(TestTags.GRAPH_RANGE_EMPTY),
                 )
-            } else {
-                LineChart(
+                1 -> SingleValue(
+                    s, TestTags.GRAPH_RANGE_SINGLE, "Only one workout in this range.",
+                    date = s.series.single().timeMs, value = s.series.single().value,
+                )
+                else -> LineChart(
                     points = s.series,
                     valueLabel = { formatMetric(metric, it, s.columns, s.units) },
                     dateLabel = { formatLongDate(it) },
@@ -282,21 +309,17 @@ private fun GraphContent(
     }
 }
 
-/** The one logged value, large, with the hint to log again. */
+/** One value, large, with its date when known and a line of explanation. */
 @Composable
-private fun SingleValue(s: GraphUiState) {
-    Column(Modifier.fillMaxWidth().testTag(TestTags.GRAPH_SINGLE), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun SingleValue(s: GraphUiState, tag: String, sentence: String, date: Long?, value: Double? = s.latest) {
+    Column(Modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val metric = s.metric
-        val latest = s.latest
-        if (metric != null && latest != null) {
+        if (metric != null && value != null) {
             Text(metricLabel(metric, s.columns), style = MaterialTheme.typography.titleMedium)
-            Text(formatMetric(metric, latest, s.columns, s.units), style = MaterialTheme.typography.displaySmall)
+            Text(formatMetric(metric, value, s.columns, s.units), style = MaterialTheme.typography.displaySmall)
+            if (date != null) Text(formatLongDate(date), style = MaterialTheme.typography.bodyMedium)
         }
-        Text(
-            "Log this exercise again to see a trend.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Text(sentence, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -256,9 +256,12 @@ class ProgressTest {
             fun expect(range: String, count: Int) {
                 chip(TestTags.rangeChip(range)).performClick()
                 chip(TestTags.rangeChip(range)).assertIsSelected()
-                if (count < 2) {
+                if (count == 1) {
+                    compose.waitForTag(TestTags.GRAPH_RANGE_SINGLE)
+                    compose.onNodeWithText("Only one workout in this range.").assertIsDisplayed()
+                } else if (count == 0) {
                     compose.waitForTag(TestTags.GRAPH_RANGE_EMPTY)
-                    compose.onNodeWithText("No more than one workout in this range.").assertIsDisplayed()
+                    compose.onNodeWithText("No workouts in this range.").assertIsDisplayed()
                 } else {
                     compose.waitUntil(10_000) { graphPoints() == count }
                 }
@@ -320,6 +323,10 @@ class ProgressTest {
             compose.onNodeWithTag(TestTags.progressRow("Test Run")).assertTextContains("Best pace: 4:30 min/km", substring = true)
             openGraph("Test Run")
             compose.waitForTag(TestTags.recordRow("BEST_SPEED"))
+            waitForValues(TestTags.CHART_LINE, 2)
+            val plotted = values(TestTags.CHART_LINE)!!
+            assertEquals(5000.0 / 1500.0, plotted[0], 1e-6)
+            assertEquals(6000.0 / 1620.0, plotted[1], 1e-6)
             compose.onNodeWithTag(TestTags.recordRow("BEST_SPEED")).assertTextContains("4:30 min/km", substring = true)
             compose.onNodeWithTag(TestTags.recordRow("BEST_SPEED")).assertTextContains("Best pace", substring = true)
             compose.onNodeWithTag(TestTags.GRAPH_RECENT).performScrollTo()
@@ -366,6 +373,90 @@ class ProgressTest {
             compose.waitUntil(10_000) { values(TestTags.CHART_WORKOUTS)?.sum() == 2.0 }
             runBlocking { container.writes.run { container.workouts.deleteWorkout(other) } }
             compose.waitUntil(10_000) { values(TestTags.CHART_WORKOUTS)?.sum() == 1.0 }
+        }
+    }
+
+    @Test
+    fun rangeBoundaryIsThirtyDays() {
+        val bench = exercise("Test Bench", FieldType.WEIGHT, FieldType.REPS)
+        workout(31, 40, bench to listOf(lift(50.0, 5)))
+        workout(29, 40, bench to listOf(lift(55.0, 5)))
+        workout(5, 40, bench to listOf(lift(60.0, 5)))
+        launchAndOpenProgress {
+            openGraph("Test Bench")
+            waitForValues(TestTags.CHART_LINE, 3)
+            chip(TestTags.rangeChip("ONE_MONTH")).performClick()
+            // 31 days ago is out, 29 days ago is in.
+            compose.waitUntil(10_000) { graphPoints() == 2 }
+            chip(TestTags.rangeChip("ALL")).performClick()
+            compose.waitUntil(10_000) { graphPoints() == 3 }
+        }
+    }
+
+    @Test
+    fun oneWorkoutInRangeShowsItsValueAndDate() {
+        val bench = exercise("Test Bench", FieldType.WEIGHT, FieldType.REPS)
+        workout(100, 40, bench to listOf(lift(100.0, 1)))
+        workout(40, 40, bench to listOf(lift(110.0, 1)))
+        launchAndOpenProgress {
+            openGraph("Test Bench")
+            compose.waitForTag(TestTags.GRAPH_RANGE_SINGLE)
+            compose.onNodeWithText("Only one workout in this range.").assertIsDisplayed()
+            compose.onNode(hasText("110 kg") and hasAnyAncestor(hasTestTag(TestTags.GRAPH_RANGE_SINGLE))).assertIsDisplayed()
+            val fmt = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH)
+            val date = fmt.format(Instant.ofEpochMilli(startOf(40)).atZone(zone))
+            compose.onNode(hasText(date) and hasAnyAncestor(hasTestTag(TestTags.GRAPH_RANGE_SINGLE))).assertIsDisplayed()
+            // The chips still work: All shows both workouts.
+            chip(TestTags.rangeChip("ALL")).performClick()
+            compose.waitUntil(10_000) { graphPoints() == 2 }
+        }
+    }
+
+    @Test
+    fun anEmptyRangeSaysSoAndKeepsTheChips() {
+        val bench = exercise("Test Bench", FieldType.WEIGHT, FieldType.REPS)
+        workout(200, 40, bench to listOf(lift(100.0, 1)))
+        workout(100, 40, bench to listOf(lift(110.0, 1)))
+        launchAndOpenProgress {
+            openGraph("Test Bench")
+            compose.waitForTag(TestTags.GRAPH_RANGE_EMPTY)
+            compose.onNodeWithText("No workouts in this range.").assertIsDisplayed()
+            chip(TestTags.rangeChip("ONE_YEAR")).performClick()
+            compose.waitUntil(10_000) { graphPoints() == 2 }
+        }
+    }
+
+    @Test
+    fun exercisesWithNothingToChartSaySo() {
+        val rpe = exercise("Test Effort", FieldType.RPE)
+        workout(20, 40, rpe to listOf(SetValues(rpe = 8.0)))
+        workout(5, 40, rpe to listOf(SetValues(rpe = 9.0)))
+        launchAndOpenProgress {
+            openGraph("Test Effort")
+            compose.waitForTag(TestTags.GRAPH_NO_METRIC)
+            compose.onNodeWithText("Nothing to chart for this exercise yet.").assertIsDisplayed()
+            assertTrue(compose.onAllNodes(hasText("Log this exercise again to see a trend.")).fetchSemanticsNodes().isEmpty())
+            assertTrue(compose.onAllNodes(tagStartsWith(TestTags.METRIC_CHIP_PREFIX)).fetchSemanticsNodes().isEmpty())
+        }
+    }
+
+    @Test
+    fun editingAPastWorkoutUpdatesThePlottedValue() {
+        val bench = exercise("Test Bench", FieldType.WEIGHT, FieldType.REPS)
+        workout(20, 40, bench to listOf(lift(100.0, 5)))
+        val newest = workout(5, 40, bench to listOf(lift(110.0, 5)))
+        launchAndOpenProgress {
+            openGraph("Test Bench")
+            waitForValues(TestTags.CHART_LINE, 2)
+            chip(TestTags.metricChip("HEAVIEST_WEIGHT")).performClick()
+            compose.waitUntil(10_000) { values(TestTags.CHART_LINE) == listOf(100.0, 110.0) }
+            runBlocking {
+                container.writes.run {
+                    val setId = container.workouts.getWorkout(newest)!!.exercises.single().sets.single().id
+                    container.workouts.setField(setId, FieldType.WEIGHT, 120.0)
+                }
+            }
+            compose.waitUntil(10_000) { values(TestTags.CHART_LINE) == listOf(100.0, 120.0) }
         }
     }
 

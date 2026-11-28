@@ -99,7 +99,7 @@ fun ProgressScreen(onOpenExercise: (Long) -> Unit = {}) {
         val s = state
         when {
             s == null -> Unit
-            s.exercises.isEmpty() -> EmptyState(
+            s.exercises.isEmpty() && s.weeks.none { it.workouts > 0 } -> EmptyState(
                 iconRes = R.drawable.ic_chart,
                 title = "No progress to show yet",
                 message = "Finish a workout and your graphs will appear here.",
@@ -136,6 +136,15 @@ fun ProgressScreen(onOpenExercise: (Long) -> Unit = {}) {
                 }
                 item(key = "exercises-title") {
                     Text("Exercises", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                }
+                if (s.exercises.isEmpty()) {
+                    item(key = "no-exercises") {
+                        Text(
+                            "No exercise has a completed set yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 items(s.exercises, key = { it.exerciseId }) { row ->
                     ExerciseRow(row, s.units, onClick = { onOpenExercise(row.exerciseId) })
