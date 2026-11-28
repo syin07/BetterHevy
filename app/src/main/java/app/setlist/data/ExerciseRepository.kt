@@ -10,9 +10,9 @@ import app.setlist.data.db.ExerciseEntity
 import app.setlist.data.db.SetlistDatabase
 import app.setlist.data.db.SettingEntity
 import app.setlist.data.model.Exercise
-import kotlinx.coroutines.flow.Flow
 import app.setlist.data.model.ExerciseListItem
 import app.setlist.data.model.NameResult
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
@@ -42,7 +42,7 @@ class ExerciseRepository(
         require(columns.toSet().size == columns.size) { "columns must be distinct" }
         if (trimmed.isEmpty()) return null
         return db.withTransaction {
-            if (dao.findByName(trimmed) != null) return@withTransaction null
+            if (nameTaken(trimmed, exceptId = null)) return@withTransaction null
             insert(trimmed, category, columns)
         }
     }
@@ -63,40 +63,55 @@ class ExerciseRepository(
                 .toList()
         }
 
-    /** Renames; trims. Renaming to the same name in a different case is Ok. */
+    /**
+     * Uniqueness ignoring case for every letter, not just ASCII (the NOCASE index only
+     * folds ASCII), so the names are compared here as well.
+     */
+    private suspend fun nameTaken(name: String, exceptId: Long?): Boolean =
+        dao.allNames().any { it.id != exceptId && it.name.equals(name, ignoreCase = true) }
+
+    /**
+     * Renames; trims. Renaming to the same name in a different case is Ok. Does nothing
+     * (and returns Ok) if the exercise does not exist.
+     */
     suspend fun rename(id: Long, newName: String): NameResult {
         val trimmed = newName.trim()
         if (trimmed.isEmpty()) return NameResult.Blank
         return db.withTransaction {
-            val other = dao.findByName(trimmed)
-            if (other != null && other.id != id) return@withTransaction NameResult.Taken
+            if (nameTaken(trimmed, exceptId = id)) return@withTransaction NameResult.Taken
             dao.setName(id, trimmed)
             NameResult.Ok
         }
     }
 
+    /** Does nothing if the exercise does not exist. */
     suspend fun setCategory(id: Long, category: Category) = dao.setCategory(id, category)
 
+    /** Does nothing if the exercise does not exist. */
     suspend fun setArchived(id: Long, archived: Boolean) = dao.setArchived(id, archived)
 
-    /** False, and nothing changes, if the exercise has history. */
+    /** False, and nothing changes, if the exercise has history or does not exist. */
     suspend fun delete(id: Long): Boolean = db.withTransaction {
-        if (dao.countWorkoutUses(id) > 0) return@withTransaction false
+        if (dao.countExercises(id) == 0 || dao.countWorkoutUses(id) > 0) return@withTransaction false
         dao.deleteById(id)
         true
     }
 
-    /** null = follow the default, 0 = Off, otherwise seconds. */
+    /** null = follow the default, 0 = Off, otherwise seconds. Does nothing if the exercise does not exist. */
     suspend fun setRestSeconds(id: Long, seconds: Int?) {
         require(seconds == null || seconds >= 0) { "rest seconds must not be negative" }
         dao.setRestSeconds(id, seconds)
     }
 
-    /** Replaces the columns in one transaction. Never touches the sets table. */
+    /**
+     * Replaces the columns in one transaction. Never touches the sets table. Does nothing
+     * if the exercise does not exist.
+     */
     suspend fun setColumns(id: Long, columns: List<FieldType>) {
         require(columns.size in FieldType.MIN_COLUMNS..FieldType.MAX_COLUMNS) { "1 to 5 columns" }
         require(columns.toSet().size == columns.size) { "columns must be distinct" }
         db.withTransaction {
+            if (dao.countExercises(id) == 0) return@withTransaction
             dao.deleteColumns(id)
             dao.insertColumns(
                 columns.mapIndexed { index, field -> ExerciseColumnEntity(id, field, index) },

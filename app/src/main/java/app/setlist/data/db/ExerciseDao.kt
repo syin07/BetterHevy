@@ -38,6 +38,12 @@ interface ExerciseDao {
     @Query("SELECT COUNT(*) FROM workout_exercises WHERE exerciseId = :id")
     suspend fun countWorkoutUses(id: Long): Int
 
+    @Query("SELECT COUNT(*) FROM exercises WHERE id = :id")
+    suspend fun countExercises(id: Long): Int
+
+    @Query("SELECT id, name FROM exercises")
+    suspend fun allNames(): List<ExerciseNameRow>
+
     @Query("UPDATE exercises SET name = :name WHERE id = :id")
     suspend fun setName(id: Long, name: String)
 

@@ -8,12 +8,15 @@ import app.setlist.core.Category
 import app.setlist.core.FieldType
 import app.setlist.data.db.SetlistDatabase
 import app.setlist.data.model.NameResult
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -124,6 +127,63 @@ class ExerciseRepositoryTest {
         assertEquals(listOf(a, b), library().map { it.exercise.id })
         useIn(b, 1_000)
         assertEquals(listOf(b, a), library().map { it.exercise.id })
+    }
+
+    @Test
+    fun aFlowAlreadyBeingCollectedEmitsWhenAWorkoutUsesTheExercise() = runBlocking {
+        val a = make("A")
+        val emissions = Channel<List<app.setlist.data.model.ExerciseListItem>>(Channel.UNLIMITED)
+        val job = launch { exercises.observeLibrary().collect { emissions.send(it) } }
+        try {
+            withTimeout(10_000) {
+                assertFalse(emissions.receive().single().hasHistory)
+                useIn(a, 1_000, finish = false)
+                var latest = emissions.receive()
+                while (!latest.single().hasHistory) latest = emissions.receive()
+                assertEquals(1_000L, latest.single().lastUsedAt)
+            }
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun exercisesUsedInTheSameWorkoutTieBreakByNameIgnoringCase() = runBlocking {
+        val zed = make("zed")
+        val alpha = make("Alpha")
+        val mid = make("Mid")
+        clock.now = 5_000
+        val workoutId = workouts.startWorkout()
+        for (id in listOf(zed, alpha)) workouts.addExercise(workoutId, id)
+        assertEquals(listOf(alpha, zed, mid), library().map { it.exercise.id })
+        assertEquals(5_000L, library()[0].lastUsedAt)
+        assertEquals(5_000L, library()[1].lastUsedAt)
+    }
+
+    @Test
+    fun nonAsciiNamesAreUniqueIgnoringCase() = runBlocking {
+        assertNotNull(exercises.create("Écarté", Category.CHEST, wr))
+        assertNull(exercises.create("écarté", Category.CHEST, wr))
+        val other = make("Fly")
+        assertEquals(NameResult.Taken, exercises.rename(other, "éCARTÉ"))
+        assertEquals("Fly", exercises.get(other)!!.name)
+        val accented = library().first { it.exercise.name == "Écarté" }.exercise.id
+        assertEquals(NameResult.Ok, exercises.rename(accented, "écarté"))
+        assertEquals("écarté", exercises.get(accented)!!.name)
+    }
+
+    @Test
+    fun operationsOnAMissingExerciseDoNothing() = runBlocking {
+        val missing = 9_999L
+        assertFalse(exercises.delete(missing))
+        assertEquals(NameResult.Ok, exercises.rename(missing, "Ghost"))
+        exercises.setCategory(missing, Category.BACK)
+        exercises.setArchived(missing, true)
+        exercises.setRestSeconds(missing, 30)
+        exercises.setColumns(missing, listOf(FieldType.REPS))
+        assertNull(exercises.get(missing))
+        assertEquals(0, count("exercise_columns"))
+        assertTrue(library(includeArchived = true).isEmpty())
     }
 
     @Test
