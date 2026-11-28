@@ -20,7 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -46,6 +48,8 @@ import app.setlist.ui.common.TestTags
 import app.setlist.ui.common.appContainer
 import app.setlist.ui.common.appViewModel
 import app.setlist.ui.common.rememberElapsedSeconds
+import app.setlist.WriteQueue
+import app.setlist.ui.exercises.ExercisePickerScreen
 import app.setlist.ui.history.HistoryScreen
 import app.setlist.ui.home.HomeScreen
 import app.setlist.ui.progress.ProgressScreen
@@ -64,6 +68,9 @@ object Routes {
 
     /** The active workout, full-screen above the tabs (PRD 4.1). */
     const val WORKOUT = "workout"
+
+    /** The exercise picker, full-screen above the active workout (PRD 4.3). */
+    const val PICK_EXERCISE = "exercises/pick"
 }
 
 private data class Tab(val route: String, val label: String, val iconRes: Int, val tag: String)
@@ -75,9 +82,14 @@ private val Tabs = listOf(
     Tab(Routes.SETTINGS, "Settings", R.drawable.ic_settings, TestTags.TAB_SETTINGS),
 )
 
-class RootViewModel(workouts: WorkoutRepository) : ViewModel() {
+class RootViewModel(private val workouts: WorkoutRepository, private val writes: WriteQueue) : ViewModel() {
     val activeWorkout: StateFlow<Workout?> =
         workouts.activeWorkout.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Adds an exercise card to the active workout, if there is one. */
+    fun addToActiveWorkout(exerciseId: Long) {
+        writes.post { workouts.getActiveWorkout()?.let { workouts.addExercise(it.id, exerciseId) } }
+    }
 }
 
 /** Switches tabs the standard way: one copy of each tab, state kept. */
@@ -90,7 +102,10 @@ fun NavHostController.navigateToTab(route: String) {
 }
 
 fun NavHostController.openWorkout() {
-    navigate(Routes.WORKOUT) { launchSingleTop = true }
+    // Return to the workout if it is already open (for example under the exercise picker).
+    if (!popBackStack(Routes.WORKOUT, inclusive = false)) {
+        navigate(Routes.WORKOUT) { launchSingleTop = true }
+    }
 }
 
 /**
@@ -100,7 +115,7 @@ fun NavHostController.openWorkout() {
 @Composable
 fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = {}) {
     val nav = rememberNavController()
-    val rootVm = appViewModel { RootViewModel(it.workouts) }
+    val rootVm = appViewModel { RootViewModel(it.workouts, it.writes) }
     val activeWorkout by rootVm.activeWorkout.collectAsStateWithLifecycle()
 
     LaunchedEffect(openRequest) {
@@ -116,6 +131,16 @@ fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = 
     }
     val backStackEntry by nav.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    // The picker closes if the workout ends underneath it. Only after the workout has
+    // been seen, since the first value of the flow is a placeholder null.
+    var sawActive by remember { mutableStateOf(false) }
+    LaunchedEffect(activeWorkout, currentRoute) {
+        if (activeWorkout != null) {
+            sawActive = true
+        } else if (sawActive && currentRoute == Routes.PICK_EXERCISE) {
+            nav.popBackStack(Routes.PICK_EXERCISE, inclusive = true)
+        }
+    }
     val onTab = currentRoute == null || Tabs.any { it.route == currentRoute }
 
     // A write that failed must never be silent (PRD 2.3).
@@ -165,10 +190,20 @@ fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = 
             composable(Routes.WORKOUT) {
                 ActiveWorkoutScreen(
                     onClose = { nav.popBackStack(Routes.WORKOUT, inclusive = true) },
+                    onAddExercise = { nav.navigate(Routes.PICK_EXERCISE) { launchSingleTop = true } },
                     onFinished = {
                         nav.popBackStack(Routes.WORKOUT, inclusive = true)
                         nav.navigateToTab(Routes.HISTORY)
                     },
+                )
+            }
+            composable(Routes.PICK_EXERCISE) {
+                ExercisePickerScreen(
+                    onPicked = { id ->
+                        rootVm.addToActiveWorkout(id)
+                        nav.popBackStack(Routes.PICK_EXERCISE, inclusive = true)
+                    },
+                    onClose = { nav.popBackStack(Routes.PICK_EXERCISE, inclusive = true) },
                 )
             }
         }

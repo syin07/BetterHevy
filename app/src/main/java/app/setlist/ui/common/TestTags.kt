@@ -28,4 +28,32 @@ object TestTags {
     fun setDone(exerciseIndex: Int, setIndex: Int) = "set_done_${exerciseIndex}_$setIndex"
 
     fun addSet(exerciseIndex: Int) = "add_set_$exerciseIndex"
+
+    // Exercise picker, create/edit form and columns editor.
+    const val PICKER_SCREEN = "picker_screen"
+    const val PICKER_BACK = "picker_back"
+    const val PICKER_SEARCH = "picker_search"
+    const val PICKER_LIST = "picker_list"
+    const val PICKER_CHIPS = "picker_chips"
+    const val PICKER_NEW = "picker_new"
+    const val PICKER_SHOW_ARCHIVED = "picker_show_archived"
+    const val PICKER_EMPTY = "picker_empty"
+    const val DELETE_ERROR = "picker_delete_error"
+    const val MENU_EDIT = "picker_action_edit"
+    const val MENU_ARCHIVE = "picker_action_archive"
+    const val MENU_DELETE = "picker_action_delete"
+    const val FORM_NAME = "exercise_form_name"
+    const val FORM_SAVE = "exercise_form_save"
+    const val FORM_CANCEL = "exercise_form_cancel"
+
+    fun pickerChip(category: String) = "picker_chip_$category"
+    fun pickerItem(name: String) = "picker_item_$name"
+    fun pickerMenu(name: String) = "picker_menu_$name"
+    fun formCategory(category: String) = "exercise_form_category_$category"
+    fun preset(name: String) = "exercise_form_preset_$name"
+    fun columnRow(field: String) = "column_row_$field"
+    fun columnUp(field: String) = "column_up_$field"
+    fun columnDown(field: String) = "column_down_$field"
+    fun columnRemove(field: String) = "column_remove_$field"
+    fun columnAdd(field: String) = "column_add_$field"
 }

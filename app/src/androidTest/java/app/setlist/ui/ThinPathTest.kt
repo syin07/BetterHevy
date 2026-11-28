@@ -50,6 +50,8 @@ class ThinPathTest {
             compose.onNodeWithTag(TestTags.START_WORKOUT).performClick()
             compose.waitForTag(TestTags.ADD_EXERCISE)
             compose.onNodeWithTag(TestTags.ADD_EXERCISE).performClick()
+            compose.waitForTag(TestTags.pickerItem("Bench Press"))
+            compose.onNodeWithTag(TestTags.pickerItem("Bench Press")).performClick()
             val weight = TestTags.setField(0, 0, "WEIGHT")
             val reps = TestTags.setField(0, 0, "REPS")
             val done = TestTags.setDone(0, 0)
