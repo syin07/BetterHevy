@@ -345,4 +345,8 @@ class WorkoutRepository(
         /** Fields that take part in auto-calculation (PACE is a view of SPEED). */
         val AUTO_FIELDS = setOf(FieldType.DISTANCE, FieldType.DURATION, FieldType.SPEED, FieldType.PACE)
     }
+
+    /** True when a workout finished at an instant in [fromMillis, untilMillis). */
+    suspend fun hasFinishedWorkoutBetween(fromMillis: Long, untilMillis: Long): Boolean =
+        dao.countFinishedBetween(fromMillis, untilMillis) > 0
 }
