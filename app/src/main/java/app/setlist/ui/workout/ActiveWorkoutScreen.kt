@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -47,12 +48,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.setlist.R
 import app.setlist.core.FieldType
 import app.setlist.core.UnitPrefs
@@ -78,10 +83,27 @@ fun ActiveWorkoutScreen(onClose: () -> Unit, onAddExercise: () -> Unit, onFinish
 
     BackHandler(onBack = onClose)
 
+    // Confetti and the haptic tick: only for ticks made while this screen is resumed.
+    val bursts = remember { CelebrationBursts() }
+    val view = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(vm, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            vm.celebrations.collect { event ->
+                performCelebrationTick(view)
+                Celebrations.testSink?.onHaptic()
+                if (animationsEnabled(view.context)) {
+                    bursts.start(event.setId)
+                    Celebrations.testSink?.onConfetti(event.setId)
+                }
+            }
+        }
+    }
+
     when (val s = state) {
         ActiveWorkoutState.Loading -> Box(Modifier.fillMaxSize())
         ActiveWorkoutState.None -> LaunchedEffect(Unit) { onClose() }
-        is ActiveWorkoutState.Active -> WorkoutContent(
+        is ActiveWorkoutState.Active -> CompositionLocalProvider(LocalCelebrationBursts provides bursts) { WorkoutContent(
             detail = s.detail,
             version = s.version,
             units = s.units,
@@ -99,7 +121,7 @@ fun ActiveWorkoutScreen(onClose: () -> Unit, onAddExercise: () -> Unit, onFinish
             onWorkoutNote = vm::setWorkoutNote,
             onExerciseNote = vm::setExerciseNote,
             onEditColumns = vm::setColumns,
-        )
+        ) }
     }
 
     when (val prompt = finishPrompt) {
