@@ -41,6 +41,19 @@ class WorkoutRepository(
     fun observeWorkout(workoutId: Long): Flow<WorkoutDetail?> =
         dao.observeWorkout(workoutId).map { it?.toModel() }.distinctUntilChanged()
 
+    /** The same content as [observeWorkout], read once. */
+    suspend fun getWorkout(workoutId: Long): WorkoutDetail? =
+        dao.getWorkoutWithExercises(workoutId)?.toModel()
+
+    /**
+     * Emits once at start and again whenever any table a workout's detail is built
+     * from changes. Pair it with [getWorkout] through `WriteQueue.versioned` when a
+     * screen needs to know which of its own writes a snapshot already includes.
+     */
+    val workoutTablesChanged: Flow<Unit> = db.invalidationTracker
+        .createFlow("workouts", "workout_exercises", "sets", "exercises", "exercise_columns")
+        .map { }
+
     suspend fun getActiveWorkout(): Workout? = dao.getActive()?.toModel()
 
     /**

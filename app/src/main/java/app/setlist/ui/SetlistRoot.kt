@@ -13,10 +13,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -33,11 +37,13 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.setlist.MainActivity
 import app.setlist.R
 import app.setlist.core.formatClock
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.model.Workout
 import app.setlist.ui.common.TestTags
+import app.setlist.ui.common.appContainer
 import app.setlist.ui.common.appViewModel
 import app.setlist.ui.common.rememberElapsedSeconds
 import app.setlist.ui.history.HistoryScreen
@@ -87,17 +93,43 @@ fun NavHostController.openWorkout() {
     navigate(Routes.WORKOUT) { launchSingleTop = true }
 }
 
+/**
+ * @param openRequest a screen a notification asked for ([MainActivity.OPEN_WORKOUT] or
+ *   [MainActivity.OPEN_HOME]), or null. Handled once, then [onOpenRequestHandled] is called.
+ */
 @Composable
-fun SetlistRoot() {
+fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = {}) {
     val nav = rememberNavController()
     val rootVm = appViewModel { RootViewModel(it.workouts) }
     val activeWorkout by rootVm.activeWorkout.collectAsStateWithLifecycle()
+
+    LaunchedEffect(openRequest) {
+        when (openRequest) {
+            null -> return@LaunchedEffect
+            // The workout screen closes itself if no workout is active.
+            MainActivity.OPEN_WORKOUT -> nav.openWorkout()
+            else -> {
+                nav.popBackStack(Routes.HOME, inclusive = false)
+            }
+        }
+        onOpenRequestHandled()
+    }
     val backStackEntry by nav.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val onTab = currentRoute == null || Tabs.any { it.route == currentRoute }
 
+    // A write that failed must never be silent (PRD 2.3).
+    val writes = appContainer().writes
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(writes) {
+        writes.failures.collect {
+            snackbar.showSnackbar("That change could not be saved. Please enter it again.")
+        }
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (onTab) {
                 Column {

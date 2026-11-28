@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -57,11 +58,15 @@ private val SetFieldFilter = InputTransformation {
  * every valid edit at once through [onValueChange] (PRD 2.3: typed values are written
  * immediately, not on "finish").
  *
- * The text being typed is the source of truth while the user types. A stored value
- * coming back from the database replaces the text only when it is a real outside
- * change (tick-fill, auto-calculation, unit change), never when it is a late echo of
- * the field's own earlier writes. That is what `sent` tracks: without it, typing "60"
- * quickly could be overwritten by the echo of "6".
+ * The hard part is the round trip. Each edit is written through the WriteQueue and
+ * comes back later in a new snapshot, possibly after the user has typed more. So:
+ *
+ * - [onValueChange] returns the sequence number of the write it queued.
+ * - [version] says how many queued writes the snapshot holding [value] includes.
+ * - While `version` is below this field's newest write, the snapshot is older than
+ *   what was typed and is ignored. From then on the stored value is the truth: if it
+ *   differs from the text, something else changed it (tick-fill, auto-calculation, a
+ *   unit change) and the text follows.
  *
  * @param placeholder greyed text shown while empty (the previous workout's value).
  * @param calculated shows the value in italics (auto-calculated, PRD 4.5).
@@ -70,8 +75,9 @@ private val SetFieldFilter = InputTransformation {
 fun SetFieldInput(
     field: FieldType,
     value: Double?,
+    version: Long,
     units: UnitPrefs,
-    onValueChange: (Double?) -> Unit,
+    onValueChange: (Double?) -> Long,
     modifier: Modifier = Modifier,
     placeholder: String? = null,
     calculated: Boolean = false,
@@ -83,35 +89,38 @@ fun SetFieldInput(
 
     val state = rememberTextFieldState(display(value, units))
     val storedValue by rememberUpdatedState(value)
+    val storedVersion by rememberUpdatedState(version)
     val currentUnits by rememberUpdatedState(units)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
-    // Values written by this field that the database has not yet echoed back.
-    val sent = remember { mutableListOf<Double?>() }
+    // This field's newest write: its sequence number and the value it carried.
+    var lastWriteSeq by remember { mutableLongStateOf(0L) }
+    var lastWritten by remember { mutableStateOf<Double?>(null) }
     var focused by remember { mutableStateOf(false) }
 
-    // Text -> database: write every valid edit that differs from what is stored
-    // (or, while writes are in flight, from the last one sent).
+    /** What the database holds, or will hold once this field's pending write lands. */
+    fun expected(): Double? = if (lastWriteSeq > storedVersion) lastWritten else storedValue
+
+    // Text -> database: write every valid edit that differs from the expected value.
     LaunchedEffect(state, field) {
         snapshotFlow { state.text.toString() }.drop(1).collect { text ->
             val parsed = FieldCodec.parse(field, text, currentUnits)
             if (parsed == ParseResult.Invalid) return@collect
             val typed = (parsed as? ParseResult.Value)?.si
-            val baseline = if (sent.isNotEmpty()) sent.last() else storedValue
-            if (!FieldCodec.sameDisplay(field, typed, baseline, currentUnits)) {
-                sent.add(typed)
-                currentOnValueChange(typed)
+            if (!FieldCodec.sameDisplay(field, typed, expected(), currentUnits)) {
+                lastWritten = typed
+                lastWriteSeq = currentOnValueChange(typed)
             }
         }
     }
 
-    // Database -> text: only for outside changes.
-    LaunchedEffect(value, units) {
+    // Database -> text, once the snapshot includes this field's newest write.
+    LaunchedEffect(value, version, units) {
+        if (version < lastWriteSeq) return@LaunchedEffect
         val parsed = FieldCodec.parse(field, state.text.toString(), units)
         val typedValid = parsed != ParseResult.Invalid
         val typed = (parsed as? ParseResult.Value)?.si
         when {
-            typedValid && FieldCodec.sameDisplay(field, typed, value, units) -> sent.clear()
-            sent.any { FieldCodec.sameDisplay(field, it, value, units) } -> Unit // late echo
+            typedValid && FieldCodec.sameDisplay(field, typed, value, units) -> Unit
             focused && !typedValid -> Unit // mid-edit, for example "5:" in a duration
             else -> state.setTextAndPlaceCursorAtEnd(display(value, units))
         }
@@ -150,7 +159,7 @@ fun SetFieldInput(
                     val normalised = when (parsed) {
                         is ParseResult.Value -> display(parsed.si, currentUnits)
                         ParseResult.Empty -> ""
-                        ParseResult.Invalid -> display(storedValue, currentUnits)
+                        ParseResult.Invalid -> display(expected(), currentUnits)
                     }
                     if (normalised != state.text.toString()) state.setTextAndPlaceCursorAtEnd(normalised)
                 }

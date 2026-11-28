@@ -19,9 +19,10 @@ object TestSupport {
      */
     fun resetApp() = runBlocking {
         val container = app.container
-        container.writes.drain()
-        container.database.clearAllTables()
-        container.exercises.seedBuiltInsIfNeeded()
+        container.writes.run {
+            container.database.clearAllTables()
+            container.exercises.seedBuiltInsIfNeeded()
+        }
     }
 
     /** A throwaway database for repository tests. Close it in @After. */

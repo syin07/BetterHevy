@@ -48,7 +48,16 @@ start_one() {
       -no-snapshot -gpu swiftshader_indirect -netdelay none -netspeed full \
       > "$LOG_DIR/$name.log" 2>&1 &
   fi
-  adb -s "$serial" wait-for-device
+  # Wait for adb to see it, without hanging forever if the emulator failed to start.
+  i=0
+  until adb devices | grep -q "^$serial[[:space:]]*device"; do
+    i=$((i + 1))
+    if [ "$i" -gt 90 ]; then
+      echo "$serial did not appear; see $LOG_DIR/$name.log" >&2
+      exit 1
+    fi
+    sleep 2
+  done
   i=0
   until [ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; do
     i=$((i + 1))

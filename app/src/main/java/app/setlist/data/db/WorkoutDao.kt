@@ -2,31 +2,9 @@ package app.setlist.data.db
 
 import androidx.room.Dao
 import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
-
-@Dao
-interface ExerciseDao {
-    @Insert
-    suspend fun insert(exercise: ExerciseEntity): Long
-
-    @Insert
-    suspend fun insertColumns(columns: List<ExerciseColumnEntity>)
-
-    /** Matches ignoring case, because the name column is NOCASE. */
-    @Query("SELECT * FROM exercises WHERE name = :name LIMIT 1")
-    suspend fun findByName(name: String): ExerciseEntity?
-
-    @Transaction
-    @Query("SELECT * FROM exercises WHERE id = :id")
-    suspend fun getWithColumns(id: Long): ExerciseWithColumns?
-
-    @Transaction
-    @Query("SELECT * FROM exercises ORDER BY name")
-    fun observeAll(): Flow<List<ExerciseWithColumns>>
-}
 
 @Dao
 interface WorkoutDao {
@@ -47,6 +25,10 @@ interface WorkoutDao {
     @Transaction
     @Query("SELECT * FROM workouts WHERE id = :id")
     fun observeWorkout(id: Long): Flow<WorkoutWithExercises?>
+
+    @Transaction
+    @Query("SELECT * FROM workouts WHERE id = :id")
+    suspend fun getWorkoutWithExercises(id: Long): WorkoutWithExercises?
 
     @Query(
         """
@@ -149,19 +131,4 @@ interface WorkoutDao {
         """,
     )
     suspend fun deleteOpenSets(workoutId: Long)
-}
-
-@Dao
-interface SettingsDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun put(setting: SettingEntity)
-
-    @Query("SELECT value FROM settings WHERE `key` = :key")
-    suspend fun get(key: String): String?
-
-    @Query("SELECT value FROM settings WHERE `key` = :key")
-    fun observe(key: String): Flow<String?>
-
-    @Query("DELETE FROM settings WHERE `key` = :key")
-    suspend fun remove(key: String)
 }

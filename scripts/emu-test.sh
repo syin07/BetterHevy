@@ -10,9 +10,10 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$DIR")"
 . "$DIR/env.sh"
 
-"$DIR/emulator.sh" start test
-
-LOCK="${TMPDIR:-/tmp}/setlist-emu-test.lock"
+# The lock lives in a fixed per-user place, so every worktree and shell agrees on it.
+LOCK_HOME="$HOME/.cache/setlist"
+LOCK="$LOCK_HOME/emu-test.lock"
+mkdir -p "$LOCK_HOME"
 waited=0
 while ! mkdir "$LOCK" 2>/dev/null; do
   holder="$(cat "$LOCK/pid" 2>/dev/null || echo "")"
@@ -26,7 +27,14 @@ while ! mkdir "$LOCK" 2>/dev/null; do
   sleep 5
 done
 echo $$ > "$LOCK/pid"
-trap 'rm -rf "$LOCK"' EXIT INT TERM
+# Released only when this script exits. On INT or TERM the shell first waits for the
+# running Gradle command to end, so the lock is never freed while tests still run.
+trap 'rm -rf "$LOCK"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Start (or create) the emulator while holding the lock, so two runs cannot both do it.
+"$DIR/emulator.sh" start test
 
 export ANDROID_SERIAL="$SETLIST_TEST_SERIAL"
 cd "$ROOT"

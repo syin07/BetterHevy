@@ -9,7 +9,6 @@ import app.setlist.data.db.SetlistDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 /**
  * Manual dependency injection (PRD 3): one container owned by [SetlistApp], handed to
@@ -31,6 +30,7 @@ class AppContainer(
     val workouts = WorkoutRepository(database, clock)
 
     fun onAppStart() {
-        appScope.launch { exercises.seedBuiltInsIfNeeded() }
+        // Through the queue, so the library is in place before any user write runs.
+        writes.post { exercises.seedBuiltInsIfNeeded() }
     }
 }

@@ -25,8 +25,8 @@ Details are in `docs/ARCHITECTURE.md`. Issues carry one of these labels; a worke
 Conventions every change follows:
 
 - Stored quantities are SI (kg, m, s, m/s). Only `FieldCodec` converts to display units.
-- User-initiated writes go through `container.writes.post { ... }` (`WriteQueue`), never `viewModelScope`.
-- Set cells use `ui/common/SetFieldInput`. Screens never see Room entities.
+- User-initiated writes go through `container.writes.post { ... }` or `writes.run { ... }` (`WriteQueue`), never `viewModelScope`. See "Writes" in `docs/ARCHITECTURE.md`.
+- Set cells use `ui/common/SetFieldInput`, fed with versioned snapshots. Rows and cells with text state are wrapped in `key(...)`. Screens never see Room entities.
 - A schema change needs a new version, a `Migration`, a migration test and the lead's say. No destructive fallback, ever.
 - The manifest never gets `android.permission.INTERNET`.
 - UI test tags live in `ui/common/TestTags.kt`. UI text is inline English.

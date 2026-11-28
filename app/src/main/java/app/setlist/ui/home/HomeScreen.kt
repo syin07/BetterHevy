@@ -22,24 +22,30 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.setlist.WriteQueue
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.model.Workout
 import app.setlist.ui.common.TestTags
 import app.setlist.ui.common.appViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-class HomeViewModel(private val workouts: WorkoutRepository) : ViewModel() {
+class HomeViewModel(
+    private val workouts: WorkoutRepository,
+    private val writes: WriteQueue,
+) : ViewModel() {
     val activeWorkout: StateFlow<Workout?> =
         workouts.activeWorkout.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Starts an empty timed workout (or returns to the active one), then calls [onStarted]. */
     fun startOrResume(onStarted: () -> Unit) {
-        viewModelScope.launch {
+        // Through the write queue: it cannot be cut short by leaving the screen.
+        writes.post {
             workouts.startWorkout()
-            onStarted()
+            withContext(Dispatchers.Main) { onStarted() }
         }
     }
 }
@@ -47,7 +53,7 @@ class HomeViewModel(private val workouts: WorkoutRepository) : ViewModel() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(onOpenWorkout: () -> Unit) {
-    val vm = appViewModel { HomeViewModel(it.workouts) }
+    val vm = appViewModel { HomeViewModel(it.workouts, it.writes) }
     val active by vm.activeWorkout.collectAsStateWithLifecycle()
 
     Scaffold(topBar = { TopAppBar(title = { Text("Setlist") }) }) { padding ->
