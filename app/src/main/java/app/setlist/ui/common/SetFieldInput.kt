@@ -66,8 +66,12 @@ private val SetFieldFilter = InputTransformation {
  * - While `version` is below this field's newest write, the snapshot is older than
  *   what was typed and is ignored. From then on the stored value is the truth: if it
  *   differs from the text, something else changed it (tick-fill, auto-calculation, a
- *   unit change) and the text follows.
+ *   unit change) or the write failed, and the text follows.
  *
+ * @param writeSeqNow the newest sequence number the write queue has handed out
+ *   (`WriteQueue.posted`). A field that comes back with saved text (after the activity
+ *   is recreated, or a card scrolls out and in) uses it to wait for a snapshot that
+ *   includes whatever it wrote before.
  * @param placeholder greyed text shown while empty (the previous workout's value).
  * @param calculated shows the value in italics (auto-calculated, PRD 4.5).
  */
@@ -78,6 +82,7 @@ fun SetFieldInput(
     version: Long,
     units: UnitPrefs,
     onValueChange: (Double?) -> Long,
+    writeSeqNow: () -> Long,
     modifier: Modifier = Modifier,
     placeholder: String? = null,
     calculated: Boolean = false,
@@ -92,10 +97,25 @@ fun SetFieldInput(
     val storedVersion by rememberUpdatedState(version)
     val currentUnits by rememberUpdatedState(units)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
-    // This field's newest write: its sequence number and the value it carried.
-    var lastWriteSeq by remember { mutableLongStateOf(0L) }
-    var lastWritten by remember { mutableStateOf<Double?>(null) }
+    // This field's newest write: its sequence number and the value it carried. A field
+    // restored with saved text may have a write still in flight from before, so it
+    // starts by waiting for a snapshot that includes everything posted so far.
+    val initialText = remember { state.text.toString() }
+    val restoredTyped = remember {
+        (FieldCodec.parse(field, initialText, units) as? ParseResult.Value)?.si
+    }
+    val restoredDiffers = remember {
+        FieldCodec.parse(field, initialText, units) != ParseResult.Invalid &&
+            !FieldCodec.sameDisplay(field, restoredTyped, value, units)
+    }
+    var lastWriteSeq by remember { mutableLongStateOf(if (restoredDiffers) writeSeqNow() else 0L) }
+    var lastWritten by remember { mutableStateOf(if (restoredDiffers) restoredTyped else null) }
+    // The text the collector below has dealt with. While the field's text is ahead of
+    // it, an edit is still waiting to be posted and the stored value must not replace it.
+    var processedText by remember { mutableStateOf(initialText) }
     var focused by remember { mutableStateOf(false) }
+    // The value the field had when it last gained focus: what an abandoned edit goes back to.
+    var valueAtFocus by remember { mutableStateOf(value) }
 
     /** What the database holds, or will hold once this field's pending write lands. */
     fun expected(): Double? = if (lastWriteSeq > storedVersion) lastWritten else storedValue
@@ -104,19 +124,23 @@ fun SetFieldInput(
     LaunchedEffect(state, field) {
         snapshotFlow { state.text.toString() }.drop(1).collect { text ->
             val parsed = FieldCodec.parse(field, text, currentUnits)
-            if (parsed == ParseResult.Invalid) return@collect
-            val typed = (parsed as? ParseResult.Value)?.si
-            if (!FieldCodec.sameDisplay(field, typed, expected(), currentUnits)) {
-                lastWritten = typed
-                lastWriteSeq = currentOnValueChange(typed)
+            if (parsed != ParseResult.Invalid) {
+                val typed = (parsed as? ParseResult.Value)?.si
+                if (!FieldCodec.sameDisplay(field, typed, expected(), currentUnits)) {
+                    lastWritten = typed
+                    lastWriteSeq = currentOnValueChange(typed)
+                }
             }
+            processedText = text
         }
     }
 
     // Database -> text, once the snapshot includes this field's newest write.
-    LaunchedEffect(value, version, units) {
+    LaunchedEffect(value, version, units, processedText) {
         if (version < lastWriteSeq) return@LaunchedEffect
-        val parsed = FieldCodec.parse(field, state.text.toString(), units)
+        val text = state.text.toString()
+        if (text != processedText) return@LaunchedEffect // an edit is waiting to be posted
+        val parsed = FieldCodec.parse(field, text, units)
         val typedValid = parsed != ParseResult.Invalid
         val typed = (parsed as? ParseResult.Value)?.si
         when {
@@ -153,13 +177,27 @@ fun SetFieldInput(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .onFocusChanged { focusState ->
+                if (!focused && focusState.isFocused) {
+                    valueAtFocus = expected()
+                }
                 if (focused && !focusState.isFocused) {
-                    // Leaving the field: drop half-typed input and normalise the text.
+                    // Leaving the field: normalise valid text. If the text is not a
+                    // valid entry, the whole edit is dropped and the value the field
+                    // had when it got focus is put back, in the database too. Without
+                    // that, a valid first keystroke of an abandoned entry ("6" on the
+                    // way to "6:0") would silently replace the old value.
                     val parsed = FieldCodec.parse(field, state.text.toString(), currentUnits)
                     val normalised = when (parsed) {
                         is ParseResult.Value -> display(parsed.si, currentUnits)
                         ParseResult.Empty -> ""
-                        ParseResult.Invalid -> display(expected(), currentUnits)
+                        ParseResult.Invalid -> {
+                            val restore = valueAtFocus
+                            if (!FieldCodec.sameDisplay(field, restore, expected(), currentUnits)) {
+                                lastWritten = restore
+                                lastWriteSeq = currentOnValueChange(restore)
+                            }
+                            display(restore, currentUnits)
+                        }
                     }
                     if (normalised != state.text.toString()) state.setTextAndPlaceCursorAtEnd(normalised)
                 }

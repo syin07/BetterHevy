@@ -4,13 +4,17 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
@@ -26,50 +30,89 @@ data class Versioned<T>(val version: Long, val value: T)
  * could lose the last keystroke. A single consumer avoids both.
  *
  * Every write gets a sequence number (1, 2, 3, ...). [completed] is the number of
- * writes that have finished. A snapshot read after observing `completed == n` includes
- * writes 1..n, which is how a text field tells "the database has not caught up with
- * what I typed" from "something else changed my value" (see SetFieldInput).
+ * writes that have finished, whether they succeeded or failed. A snapshot read after
+ * observing `completed == n` includes the effect of writes 1..n, which is how a text
+ * field tells "the database has not caught up with what I typed" from "the database
+ * holds something else" (see SetFieldInput).
  */
-class WriteQueue(scope: CoroutineScope) {
-    private class Entry(val seq: Long, val write: suspend () -> Unit)
+class WriteQueue(private val scope: CoroutineScope) {
+    private class Entry(
+        val seq: Long,
+        val write: suspend () -> Any?,
+        /** Completed with the result, if a caller is waiting for it. */
+        val result: CompletableDeferred<Any?>?,
+    )
 
     private val queue = Channel<Entry>(Channel.UNLIMITED)
-    private val posted = AtomicLong(0)
-    private val finished = AtomicLong(0)
-    private val _failures = MutableSharedFlow<Throwable>(extraBufferCapacity = 16)
+    private val postedCount = AtomicLong(0)
+    private val completedCount = MutableStateFlow(0L)
+
+    // A channel, not a shared flow: a failure raised while no screen is collecting
+    // (seeding at app start, a finish after the screen closed, a broadcast receiver)
+    // is kept until one does, and each failure is delivered exactly once.
+    private val failureChannel = Channel<Throwable>(Channel.BUFFERED)
 
     /** Writes that threw. The UI shows these; a lost write must never be silent. */
-    val failures: SharedFlow<Throwable> = _failures.asSharedFlow()
+    val failures: Flow<Throwable> = failureChannel.receiveAsFlow()
+
+    /** How many writes have been posted so far: the sequence number of the newest one. */
+    val posted: Long get() = postedCount.get()
 
     /** How many posted writes have finished (successfully or not). */
-    val completed: Long get() = finished.get()
+    val completed: Long get() = completedCount.value
+
+    /** [completed] as a flow, for code that must react to a write finishing. */
+    val completedFlow: StateFlow<Long> = completedCount.asStateFlow()
 
     init {
         scope.launch {
             for (entry in queue) {
+                var failure: Throwable? = null
+                var value: Any? = null
                 try {
-                    entry.write()
+                    value = entry.write()
                 } catch (e: CancellationException) {
+                    entry.result?.cancel(e)
                     throw e
                 } catch (e: Exception) {
-                    Log.e("WriteQueue", "write ${entry.seq} failed", e)
-                    _failures.tryEmit(e)
-                } finally {
-                    finished.set(entry.seq)
+                    failure = e
+                }
+                // Count the write before anyone waiting on it resumes, so that
+                // "run returned" implies "completed covers it".
+                completedCount.value = entry.seq
+                when {
+                    failure == null -> entry.result?.complete(value)
+                    entry.result != null -> entry.result.completeExceptionally(failure)
+                    else -> report(failure)
                 }
             }
         }
     }
 
+    /** Reports a failed write to the user (through [failures]) and the log. */
+    fun report(failure: Throwable) {
+        Log.e("WriteQueue", "write failed", failure)
+        failureChannel.trySend(failure)
+    }
+
     /**
      * Queues [write] and returns its sequence number at once. The write runs after
-     * every write posted before it.
+     * every write posted before it. A failure is reported on [failures].
      */
-    fun post(write: suspend () -> Unit): Long = synchronized(this) {
-        val seq = posted.incrementAndGet()
-        queue.trySend(Entry(seq, write))
-        seq
-    }
+    fun post(write: suspend () -> Unit): Long = enqueue(write, null)
+
+    /**
+     * Like [post], then calls [then] with the write's result on the main thread. The
+     * queue does not wait for [then]. If the write fails, the failure is reported on
+     * [failures] and [then] is not called.
+     */
+    fun <T> post(write: suspend () -> T, then: (T) -> Unit): Long = enqueue(
+        {
+            val value = write()
+            scope.launch(Dispatchers.Main) { then(value) }
+        },
+        null,
+    )
 
     /**
      * Queues [write] and suspends until it has run, returning its result. The write
@@ -77,31 +120,32 @@ class WriteQueue(scope: CoroutineScope) {
      * A failure is rethrown to the caller instead of being reported on [failures].
      */
     suspend fun <T> run(write: suspend () -> T): T {
-        val result = CompletableDeferred<T>()
-        post {
-            try {
-                result.complete(write())
-            } catch (e: CancellationException) {
-                result.cancel(e)
-                throw e
-            } catch (e: Exception) {
-                result.completeExceptionally(e)
-            }
-        }
-        return result.await()
+        val result = CompletableDeferred<Any?>()
+        enqueue(write, result)
+        @Suppress("UNCHECKED_CAST")
+        return result.await() as T
     }
 
     /** Suspends until every write posted so far has run. */
     suspend fun drain() = run { }
 
     /**
-     * Turns "something changed" signals into versioned snapshots: each time [changes]
-     * emits, notes how many writes have completed and then calls [read]. The snapshot
-     * therefore includes at least the writes up to its version.
+     * Versioned snapshots of whatever [read] returns. It re-reads when [changes]
+     * emits (Room saw a table change) and whenever a queued write finishes. The
+     * second trigger matters: a write that fails, or one that changes nothing, makes
+     * no table change, yet anyone waiting for "a snapshot that includes my write"
+     * still has to get one.
      */
     fun <T> versioned(changes: Flow<*>, read: suspend () -> T): Flow<Versioned<T>> =
-        changes.conflate().map {
+        merge(changes, completedFlow.drop(1)).conflate().map {
             val version = completed
             Versioned(version, read())
+        }
+
+    private fun enqueue(write: suspend () -> Any?, result: CompletableDeferred<Any?>?): Long =
+        synchronized(this) {
+            val seq = postedCount.incrementAndGet()
+            queue.trySend(Entry(seq, write, result))
+            seq
         }
 }

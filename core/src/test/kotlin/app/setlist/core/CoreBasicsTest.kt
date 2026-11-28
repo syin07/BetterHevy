@@ -28,6 +28,20 @@ class CoreBasicsTest {
     }
 
     @Test
+    fun timeFormattingDoesNotFollowThePhoneLocale() {
+        val before = java.util.Locale.getDefault()
+        try {
+            // A locale whose default digits are not 0-9.
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ar-EG"))
+            assertEquals("1:01:05", formatClock(3665))
+            assertEquals("5:00", formatClock(300))
+            assertEquals("1 h 05 min", formatDurationShort(65 * 60))
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
+    }
+
+    @Test
     fun formatDurationShortPicksAReadableUnit() {
         assertEquals("30 s", formatDurationShort(30))
         assertEquals("45 min", formatDurationShort(45 * 60))

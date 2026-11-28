@@ -12,8 +12,10 @@ PRD 2.3 requires every typed value to be written immediately. Writing on each ke
 - Every queued write has a sequence number. `WriteQueue.completed` is how many have finished. `WriteQueue.versioned(changes) { read() }` produces snapshots tagged with the number of writes they are known to include.
 - `SetFieldInput` is the one composable for a set cell. `onValueChange` returns the sequence number of the write it queued, and the cell is given the `version` of the snapshot its value came from. While the snapshot is older than the cell's newest write, the cell ignores it. From then on the stored value wins: if it differs from the text, something else changed it (tick-fill, auto-calculation, a unit change) and the text follows.
 - `WorkoutRepository.setField` updates a single column, so edits to different fields of one row never overwrite each other.
-- Text that does not parse yet (for example `5:` in a duration) is not written; the last valid value stays stored.
-- A write that fails is emitted on `WriteQueue.failures` and shown as a snackbar by `SetlistRoot`.
+- Text that does not parse yet (for example `5:` in a duration) is not written. If the field is left while its text is not a valid entry, the whole edit is dropped: the value the field had when it got focus is shown and written back. This stops a valid first keystroke of an abandoned entry from replacing the old value.
+- Snapshots are re-read when Room reports a table change and whenever a queued write finishes, so a write that fails or changes nothing still produces the snapshot its field is waiting for, and the field falls back to what is stored.
+- A write that fails is delivered on `WriteQueue.failures` (kept until a screen collects it, delivered once) and shown as a snackbar by `SetlistRoot`.
+- Callbacks after a write (`writes.post(write, then)`) run on the main thread without holding up the queue.
 - `FieldCodec` in `:core` is the only place display units are applied.
 
 ## Alternatives rejected

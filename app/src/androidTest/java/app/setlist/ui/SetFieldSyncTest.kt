@@ -59,6 +59,16 @@ class SetFieldSyncTest {
         compose.waitUntil(5_000) { fieldText() == expected }
     }
 
+    @Test
+    fun aNotificationTapOpensTheActiveWorkout() {
+        val intent = android.content.Intent(TestSupport.app, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_WORKOUT)
+        ActivityScenario.launch<MainActivity>(intent).use {
+            compose.waitForTag(TestTags.WORKOUT_SCREEN)
+            compose.waitForTag(weightTag)
+        }
+    }
+
     private fun openWorkout() {
         compose.onNodeWithTag(TestTags.START_WORKOUT).performClick() // reads "Resume workout"
         compose.waitForTag(weightTag)

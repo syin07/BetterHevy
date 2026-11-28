@@ -8,7 +8,6 @@ import app.setlist.data.ExerciseRepository
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.model.FinishResult
 import app.setlist.data.model.WorkoutDetail
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,8 +18,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** What the active workout screen shows. */
 sealed interface ActiveWorkoutState {
@@ -99,16 +96,17 @@ class ActiveWorkoutViewModel(
 
     fun requestFinish() {
         val workoutId = activeWorkoutId() ?: return
-        viewModelScope.launch {
-            // Counted inside the queue, so every edit made before the tap is included.
-            _finishPrompt.value = writes.run {
+        // Counted inside the queue, so every edit made before the tap is included.
+        writes.post(
+            write = {
                 if (workouts.countDoneSets(workoutId) == 0) {
                     FinishPrompt.NothingToFinish
                 } else {
                     FinishPrompt.Confirm(workouts.countOpenSets(workoutId))
                 }
-            }
-        }
+            },
+            then = { _finishPrompt.value = it },
+        )
     }
 
     fun dismissFinishPrompt() {
@@ -123,10 +121,9 @@ class ActiveWorkoutViewModel(
     fun confirmFinish(onFinished: () -> Unit) {
         val workoutId = activeWorkoutId() ?: return
         _finishPrompt.value = null
-        writes.post {
-            if (workouts.finishWorkout(workoutId) is FinishResult.Finished) {
-                withContext(Dispatchers.Main) { onFinished() }
-            }
-        }
+        writes.post(
+            write = { workouts.finishWorkout(workoutId) },
+            then = { if (it is FinishResult.Finished) onFinished() },
+        )
     }
 }

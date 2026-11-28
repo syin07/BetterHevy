@@ -1,0 +1,184 @@
+package app.setlist.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.setlist.Versioned
+import app.setlist.WriteQueue
+import app.setlist.core.FieldType
+import app.setlist.core.UnitPrefs
+import app.setlist.ui.common.SetFieldInput
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * SetFieldInput against a real WriteQueue and a fake store whose writes can be slow
+ * or fail. This forces the cases decision 0005 exists for: snapshots older than what
+ * has been typed, and writes that never land.
+ */
+@RunWith(AndroidJUnit4::class)
+class SetFieldInputTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val queue = WriteQueue(scope)
+    private val changes = MutableSharedFlow<Unit>(replay = 1).also { it.tryEmit(Unit) }
+
+    @Volatile private var stored: Double? = null
+    @Volatile private var writeDelayMillis = 0L
+    @Volatile private var failNextWrite = false
+
+    @After
+    fun tearDown() = scope.cancel()
+
+    private fun write(value: Double?): Long = queue.post {
+        delay(writeDelayMillis)
+        if (failNextWrite) {
+            failNextWrite = false
+            error("disk full")
+        }
+        stored = value
+        changes.emit(Unit)
+    }
+
+    private fun showField() {
+        val snapshots = queue.versioned(changes) { stored }
+        compose.setContent {
+            val snapshot by snapshots.collectAsState(Versioned(0L, stored))
+            val focusManager = LocalFocusManager.current
+            Column {
+                Button(onClick = { focusManager.clearFocus() }, modifier = Modifier.testTag("leave")) { Text("Leave") }
+                SetFieldInput(
+                    field = FieldType.WEIGHT,
+                    value = snapshot.value,
+                    version = snapshot.version,
+                    units = UnitPrefs.METRIC,
+                    onValueChange = ::write,
+                    writeSeqNow = { queue.posted },
+                    testTag = "field",
+                )
+            }
+        }
+    }
+
+    private fun text(): String =
+        compose.onNodeWithTag("field").fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
+
+    private fun settle() = runBlocking { queue.drain() }
+
+    @Test
+    fun snapshotsOlderThanWhatWasTypedNeverReplaceTheText() {
+        showField()
+        writeDelayMillis = 250 // every keystroke's write is still queued when the next is typed
+        val field = compose.onNodeWithTag("field")
+        field.performTextInput("6")
+        field.performTextInput("0")
+        field.performTextInput("5")
+        assertEquals("605", text())
+        // While the writes of 6 and 60 land and are read back, the text must stay.
+        repeat(8) {
+            Thread.sleep(100)
+            compose.waitForIdle()
+            assertEquals("605", text())
+        }
+        settle()
+        compose.waitForIdle()
+        assertEquals(605.0, stored!!, 0.0)
+        assertEquals("605", text())
+    }
+
+    @Test
+    fun aFailedWriteFallsBackToWhatIsStoredAndCanBeTypedAgain() {
+        stored = 60.0
+        showField()
+        compose.waitUntil(5_000) { text() == "60" }
+
+        failNextWrite = true
+        compose.onNodeWithTag("field").performTextReplacement("70")
+        // The write fails: the field must stop showing 70, which the store does not hold.
+        compose.waitUntil(5_000) { text() == "60" }
+        assertEquals(60.0, stored!!, 0.0)
+        assertEquals("disk full", runBlocking { withTimeout(5_000) { queue.failures.first() } }.message)
+
+        // Typing the same value again is sent again and now lands.
+        compose.onNodeWithTag("field").performTextReplacement("70")
+        settle()
+        compose.waitUntil(5_000) { stored == 70.0 }
+        assertEquals("70", text())
+    }
+
+    @Test
+    fun leavingTheFieldWithInvalidTextPutsBackTheValueItHadOnFocus() {
+        stored = 60.0
+        showField()
+        compose.waitUntil(5_000) { text() == "60" }
+        val field = compose.onNodeWithTag("field")
+
+        // "7" is valid and is written; "7.5.5" is not a number.
+        field.performTextReplacement("7")
+        settle()
+        compose.waitUntil(5_000) { stored == 7.0 }
+        field.performTextReplacement("7.5.5")
+        compose.onNodeWithTag("leave").performClick()
+
+        // The abandoned edit must not leave 7 behind.
+        compose.waitUntil(5_000) { text() == "60" }
+        settle()
+        assertEquals(60.0, stored!!, 0.0)
+    }
+
+    @Test
+    fun leavingTheFieldWithValidTextKeepsIt() {
+        stored = 60.0
+        showField()
+        compose.waitUntil(5_000) { text() == "60" }
+        compose.onNodeWithTag("field").performTextReplacement("62.")
+        compose.onNodeWithTag("leave").performClick()
+        compose.waitUntil(5_000) { text() == "62" }
+        settle()
+        assertEquals(62.0, stored!!, 0.0)
+    }
+
+    @Test
+    fun anOutsideChangeReplacesTheText() {
+        showField()
+        compose.onNodeWithTag("field").performTextInput("8")
+        compose.onNodeWithTag("field").performTextReplacement("")
+        settle()
+        compose.waitUntil(5_000) { stored == null && text() == "" }
+
+        // Something else stores 8, the value this field typed and deleted before.
+        queue.post {
+            stored = 8.0
+            changes.emit(Unit)
+        }
+        compose.waitUntil(5_000) { text() == "8" }
+    }
+}

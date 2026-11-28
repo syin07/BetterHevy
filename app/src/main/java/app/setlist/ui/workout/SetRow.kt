@@ -22,6 +22,7 @@ import app.setlist.core.UnitPrefs
 import app.setlist.data.model.WorkoutSet
 import app.setlist.ui.common.SetFieldInput
 import app.setlist.ui.common.TestTags
+import app.setlist.ui.common.appContainer
 
 // One set of an exercise card: set number, one cell per column, done checkbox.
 
@@ -37,6 +38,7 @@ internal fun SetRow(
     onSetDone: (setId: Long, done: Boolean) -> Unit,
 ) {
     val hasAnyValue = columns.any { set.values[it] != null }
+    val writes = appContainer().writes
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -56,6 +58,7 @@ internal fun SetRow(
                     version = version,
                     units = units,
                     onValueChange = { onSetField(set.id, field, it) },
+                    writeSeqNow = { writes.posted },
                     modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                     testTag = TestTags.setField(exerciseIndex, setIndex, field.name),
                     description = "${field.label}, set ${setIndex + 1}",

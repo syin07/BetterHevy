@@ -71,8 +71,9 @@ Every typed value goes to the database at once (decision 0005):
 Rules:
 
 - Anything the user does that changes data goes through `writes.post { }` or `writes.run { }`, including start, finish and discard. Never `viewModelScope` for a write.
-- `writes.run { }` returns the result and runs after every earlier write, so it also serves to read your own writes.
-- Failed writes arrive on `writes.failures`; `SetlistRoot` shows them as a snackbar.
+- `writes.run { }` returns the result and runs after every earlier write, so it also serves to read your own writes. `writes.post(write = { ... }, then = { result -> ... })` runs the write and then calls back on the main thread without holding up the queue; use it for navigation after a write.
+- Never call back into the main thread from inside a queued write with `withContext(Dispatchers.Main)`: it stalls the queue.
+- Failed writes arrive on `writes.failures`; `SetlistRoot` shows them as a snackbar. `SetFieldInput` needs `writeSeqNow = { writes.posted }`.
 - Rows and cells that hold text state are wrapped in `key(set.id)` and `key(field)`.
 
 ## UI

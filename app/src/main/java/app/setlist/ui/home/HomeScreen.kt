@@ -27,11 +27,9 @@ import app.setlist.data.WorkoutRepository
 import app.setlist.data.model.Workout
 import app.setlist.ui.common.TestTags
 import app.setlist.ui.common.appViewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.withContext
 
 class HomeViewModel(
     private val workouts: WorkoutRepository,
@@ -43,10 +41,7 @@ class HomeViewModel(
     /** Starts an empty timed workout (or returns to the active one), then calls [onStarted]. */
     fun startOrResume(onStarted: () -> Unit) {
         // Through the write queue: it cannot be cut short by leaving the screen.
-        writes.post {
-            workouts.startWorkout()
-            withContext(Dispatchers.Main) { onStarted() }
-        }
+        writes.post(write = { workouts.startWorkout() }, then = { onStarted() })
     }
 }
 

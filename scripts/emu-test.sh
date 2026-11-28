@@ -18,7 +18,17 @@ waited=0
 while ! mkdir "$LOCK" 2>/dev/null; do
   holder="$(cat "$LOCK/pid" 2>/dev/null || echo "")"
   if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-    rm -rf "$LOCK"
+    # The holder died. Take the stale lock over atomically: only one waiter can win
+    # the rename, and it re-checks the pid inside what it renamed before deleting,
+    # so a lock another run has just taken is never removed.
+    stale="$LOCK.stale.$$"
+    if mv "$LOCK" "$stale" 2>/dev/null; then
+      if [ "$(cat "$stale/pid" 2>/dev/null || echo "")" = "$holder" ]; then
+        rm -rf "$stale"
+      else
+        mv "$stale" "$LOCK" 2>/dev/null || rm -rf "$stale"
+      fi
+    fi
     continue
   fi
   if [ "$waited" -eq 0 ]; then echo "Waiting for another emulator test run to finish..."; fi
@@ -37,6 +47,9 @@ trap 'exit 143' TERM
 "$DIR/emulator.sh" start test
 
 export ANDROID_SERIAL="$SETLIST_TEST_SERIAL"
+# If an earlier run was killed outright, its app may still be running on the device.
+adb -s "$ANDROID_SERIAL" shell am force-stop app.setlist >/dev/null 2>&1 || true
+adb -s "$ANDROID_SERIAL" shell am force-stop app.setlist.test >/dev/null 2>&1 || true
 cd "$ROOT"
 if [ "$#" -gt 0 ]; then
   ./gradlew :app:connectedDebugAndroidTest \
