@@ -46,6 +46,31 @@ object TestTags {
     const val FORM_SAVE = "exercise_form_save"
     const val FORM_CANCEL = "exercise_form_cancel"
 
+    // Progress tab and exercise graph screen.
+    const val PROGRESS_LIST = "progress_list"
+    const val PROGRESS_EMPTY = "progress_empty"
+    const val CHART_WORKOUTS = "chart_workouts_per_week"
+    const val CHART_TIME = "chart_time_per_week"
+    const val CHART_LINE = "chart_line"
+    const val CHART_SELECTED = "chart_selected"
+    const val GRAPH_SCREEN = "graph_screen"
+    const val GRAPH_BACK = "graph_back"
+    const val GRAPH_SINGLE = "graph_single_value"
+    const val GRAPH_EMPTY = "graph_empty"
+    const val GRAPH_RANGE_EMPTY = "graph_range_empty"
+    const val GRAPH_RECENT = "graph_recent_sets"
+
+    /** Prefix of every exercise row on the Progress tab; the full tag ends with the exercise name. */
+    const val PROGRESS_ROW_PREFIX = "progress_row_"
+    const val METRIC_CHIP_PREFIX = "metric_chip_"
+    const val RANGE_CHIP_PREFIX = "range_chip_"
+    const val RECORD_ROW_PREFIX = "record_row_"
+
+    fun progressRow(name: String) = PROGRESS_ROW_PREFIX + name
+    fun metricChip(metric: String) = METRIC_CHIP_PREFIX + metric
+    fun rangeChip(range: String) = RANGE_CHIP_PREFIX + range
+    fun recordRow(type: String) = RECORD_ROW_PREFIX + type
+
     fun pickerChip(category: String) = "picker_chip_$category"
     fun pickerItem(name: String) = "picker_item_$name"
     fun pickerMenu(name: String) = "picker_menu_$name"
