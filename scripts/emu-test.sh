@@ -56,9 +56,34 @@ export ANDROID_SERIAL="$SETLIST_TEST_SERIAL"
 perl -e 'alarm shift; exec @ARGV' 15 adb -s "$ANDROID_SERIAL" shell am force-stop app.setlist >/dev/null 2>&1 || true
 perl -e 'alarm shift; exec @ARGV' 15 adb -s "$ANDROID_SERIAL" shell am force-stop app.setlist.test >/dev/null 2>&1 || true
 cd "$ROOT"
+
+# A hard time limit for the whole run. The two-minute per-test timeout does not stop a
+# test that hangs in set-up or tear-down, and one such run once held this emulator (and
+# every other worktree's tests) for an hour. When the limit passes, the app and its
+# tests are stopped on the device, which makes the run end as failed; if it still does
+# not end, it is killed. Override with SETLIST_EMU_TIMEOUT (seconds).
 if [ "$#" -gt 0 ]; then
-  ./gradlew :app:connectedDebugAndroidTest \
-    "-Pandroid.testInstrumentationRunnerArguments.class=$1"
+  LIMIT="${SETLIST_EMU_TIMEOUT:-900}"
+  set -- ./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$1"
 else
-  ./gradlew :app:connectedDebugAndroidTest
+  LIMIT="${SETLIST_EMU_TIMEOUT:-1800}"
+  set -- ./gradlew :app:connectedDebugAndroidTest
 fi
+exec perl -e '
+  my ($limit, $serial, @cmd) = @ARGV;
+  my $pid = fork();
+  die "cannot start the test run: $!" unless defined $pid;
+  if ($pid == 0) { setpgrp(0, 0); exec @cmd; exit 127; }
+  local $SIG{ALRM} = sub {
+    print STDERR "emu-test: FAILED: no result after ${limit} s; stopping the run\n";
+    for my $package ("app.setlist.test", "app.setlist") {
+      system("perl", "-e", "alarm 15; exec \@ARGV", "adb", "-s", $serial, "shell", "am", "force-stop", $package);
+    }
+    for (1 .. 60) { exit 124 if waitpid($pid, 1) == $pid; sleep 1; }   # 1 = WNOHANG
+    kill "TERM", -$pid; sleep 5; kill "KILL", -$pid;
+    exit 124;
+  };
+  alarm $limit;
+  waitpid($pid, 0);
+  exit(($? & 127) ? 128 + ($? & 127) : $? >> 8);
+' "$LIMIT" "$ANDROID_SERIAL" "$@"
