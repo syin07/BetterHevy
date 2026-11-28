@@ -109,10 +109,21 @@ internal class CardReorderState(private val listState: LazyListState) {
         }
         if (cur != order) {
             // A reorder involving the first visible item would make the list scroll to follow
-            // that item's key; pin the scroll position instead.
-            if (touchedFirst) listState.requestScrollToItem(first, listState.firstVisibleItemScrollOffset)
+            // that item's key; pin the scroll position instead. The pin is applied by
+            // [applyPendingPin] once the new order has been composed: requesting it here would
+            // re-measure the list with the old order and re-record the old first key.
+            if (touchedFirst && pin == null) pin = first to listState.firstVisibleItemScrollOffset
             order = cur
         }
+    }
+
+    private var pin: Pair<Int, Int>? = null
+
+    /** Call from a SideEffect after reading [order]: pins the scroll position after a swap. */
+    fun applyPendingPin() {
+        val p = pin ?: return
+        pin = null
+        listState.requestScrollToItem(p.first, p.second)
     }
 
     /** The card's offset from where the list lays out its slot, so it is drawn at the finger. */

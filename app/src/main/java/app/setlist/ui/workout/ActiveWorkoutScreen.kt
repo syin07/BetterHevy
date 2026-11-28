@@ -2,7 +2,9 @@ package app.setlist.ui.workout
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -217,7 +220,10 @@ internal fun WorkoutContent(
     val reorder = remember(listState) { CardReorderState(listState) }
     val shown = reorder.shown(detail.exercises)
     val storedIds = detail.exercises.map { it.id }
-    SideEffect { reorder.onSnapshot(version, storedIds) }
+    SideEffect {
+        reorder.onSnapshot(version, storedIds)
+        reorder.applyPendingPin()
+    }
     val shownIds by rememberUpdatedState(shown.map { it.id })
     val moveCard by rememberUpdatedState(onMoveExercise)
     // A card that disappears while it is held (for example removed elsewhere) ends the drag.
@@ -307,17 +313,21 @@ internal fun WorkoutContent(
                 val dragged = reorder.draggedId == exercise.id
                 val dragHandle = Modifier.pointerInput(exercise.id) {
                     try {
-                        detectDragGestures(
-                            onDragStart = { reorder.start(exercise.id, shownIds) },
-                            onDrag = { change, amount ->
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            // Consuming the press keeps the list from also scrolling with the finger.
+                            down.consume()
+                            reorder.start(exercise.id, shownIds)
+                            val finished = drag(down.id) { change ->
+                                reorder.drag(change.positionChangeIgnoreConsumed().y)
                                 change.consume()
-                                reorder.drag(amount.y)
-                            },
-                            onDragEnd = {
+                            }
+                            if (finished) {
                                 reorder.end(shownIds)?.let { (from, to) -> reorder.moveQueued(moveCard(from, to)) }
-                            },
-                            onDragCancel = { reorder.cancel() },
-                        )
+                            } else {
+                                reorder.cancel()
+                            }
+                        }
                     } finally {
                         // The card left the composition mid-gesture: do not leave a drag behind.
                         if (reorder.draggedId == exercise.id) reorder.cancel()

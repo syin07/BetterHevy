@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -75,11 +76,18 @@ class WorkoutEditingUiTest {
             .getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
 
     private fun waitForTitles(vararg names: String) {
-        compose.waitUntil(5_000) {
-            names.indices.all { i ->
-                compose.onAllNodes(hasTestTag(TestTags.exerciseTitle(i))).fetchSemanticsNodes().isNotEmpty() &&
-                    titleText(i) == names[i]
+        try {
+            compose.waitUntil(5_000) {
+                names.indices.all { i ->
+                    compose.onAllNodes(hasTestTag(TestTags.exerciseTitle(i))).fetchSemanticsNodes().isNotEmpty() &&
+                        titleText(i) == names[i]
+                }
             }
+        } catch (e: Throwable) {
+            throw AssertionError(
+                "expected ${names.toList()}, stored ${storedNames()}; tree:\n" + compose.onRoot().printToString(6),
+                e,
+            )
         }
     }
 
@@ -343,7 +351,11 @@ class WorkoutEditingUiTest {
 
     /** The card may still be settling after a swap; it must be on screen within a moment and stay so. */
     private fun waitDisplayed(text: String) {
-        compose.waitUntil(3_000) { runCatching { compose.onNodeWithText(text).assertIsDisplayed() }.isSuccess }
+        try {
+            compose.waitUntil(3_000) { runCatching { compose.onNodeWithText(text).assertIsDisplayed() }.isSuccess }
+        } catch (e: Throwable) {
+            throw AssertionError("$text not displayed; tree:\n" + compose.onRoot().printToString(8), e)
+        }
     }
 
     private fun addSets(exerciseIndex: Int, count: Int) = runBlocking {
@@ -358,8 +370,7 @@ class WorkoutEditingUiTest {
      */
     private fun holdInZone(index: Int, dy: Float, nudge: Float, vararg swapped: String) {
         pressHandle(index)
-        // The first 8 dp of movement are touch slop and do not move the card.
-        moveHeld(dy + (if (dy > 0f) 1f else -1f) * gapPx / 12f * 8f)
+        moveHeld(dy)
         assertTitlesNow(*swapped)
         repeat(5) {
             moveHeld(nudge, stepPx = 10f)
