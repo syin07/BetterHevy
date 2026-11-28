@@ -2,6 +2,7 @@ package app.setlist.ui
 
 import android.database.Cursor
 import android.net.Uri
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -417,12 +418,21 @@ class SettingsTest {
         val f = file("late-workout.json")
         export(vm, f)
         logWorkout("Added after export")
-        vm.onImportPicked(uri(f))
-        runBlocking { container.writes.run { container.workouts.startWorkout() } }
         val before = dump()
-        vm.confirmImport()
-        assertEquals(SettingsViewModel.WORKOUT_ACTIVE_MESSAGE, message(vm))
-        assertEquals(before, dump())
+        launchSettings {
+            compose.waitUntil(10_000) { SettingsViewModel.current != null }
+            SettingsViewModel.current!!.onImportPicked(uri(f))
+            compose.waitForTag(TestTags.SETTINGS_IMPORT_DIALOG)
+            val active = runBlocking { container.writes.run { container.workouts.startWorkout() } }
+            compose.waitUntilGone(hasTestTag(TestTags.SETTINGS_IMPORT_DIALOG))
+            runBlocking { container.writes.run { container.workouts.deleteWorkout(active) } }
+            compose.waitUntil(10_000) { runBlocking { container.workouts.getActiveWorkout() } == null }
+            // Give a returning dialog time to show up; it must not.
+            Thread.sleep(1_000)
+            compose.waitForIdle()
+            compose.onAllNodes(hasTestTag(TestTags.SETTINGS_IMPORT_DIALOG)).assertCountEquals(0)
+            assertEquals(before, dump())
+        }
     }
 
     @Test

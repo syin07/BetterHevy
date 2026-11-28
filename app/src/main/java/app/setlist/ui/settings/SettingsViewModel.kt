@@ -85,10 +85,19 @@ class SettingsViewModel(
             celebrations = c ?: s.celebrations,
             skipDay = k ?: s.skipDay,
             busy = b,
-            // A confirmation goes away when a workout becomes active.
-            pendingImport = if (s.workoutActive) null else p,
+            pendingImport = p,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsState())
+
+    init {
+        // A pending confirmation is dropped for good when a workout becomes active, so it
+        // never comes back when the workout ends. The queued guard in importFrom stays.
+        viewModelScope.launch {
+            container.workouts.activeWorkout.map { it != null }.collect { active ->
+                if (active) pendingImport.value = null
+            }
+        }
+    }
 
     fun setWeightUnit(unit: WeightUnit) {
         writes.post { settings.setWeightUnit(unit) }
@@ -286,7 +295,8 @@ class SettingsViewModel(
         const val MAX_REST_SECONDS = 600
         const val REST_STEP_SECONDS = 15
         const val WORKOUT_ACTIVE_MESSAGE = "Finish or discard your workout before importing a backup."
-        private const val MAX_IMPORT_BYTES = 64 * 1024 * 1024
+        /** Same as the repository's own limit, so a file it would refuse is never read twice. */
+        private const val MAX_IMPORT_BYTES = 32 * 1024 * 1024
 
         /**
          * Test hook, not for production code: the view model of the Settings screen on show, so
