@@ -74,7 +74,9 @@ class WriteQueue(private val scope: CoroutineScope) {
                 } catch (e: CancellationException) {
                     entry.result?.cancel(e)
                     throw e
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
+                    // Any error at all, not only exceptions: if this loop died, every
+                    // later write would be queued and never run.
                     failure = e
                 }
                 // Count the write before anyone waiting on it resumes, so that

@@ -46,7 +46,8 @@ start_one() {
   name="$(avd_name "$which")"
   port="$(port_of "$which")"
   serial="emulator-$port"
-  if adb devices | grep -q "^$serial[[:space:]]*device$"; then
+  # Any state counts (device, offline, still booting): never launch a second one.
+  if adb devices | grep -q "^$serial[[:space:]]"; then
     echo "$serial already running"
   else
     ensure_avd "$which"

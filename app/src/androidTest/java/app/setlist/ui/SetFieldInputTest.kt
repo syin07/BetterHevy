@@ -155,6 +155,48 @@ class SetFieldInputTest {
     }
 
     @Test
+    fun leavingWithInvalidTextDoesNotUndoAnOutsideChange() {
+        showField()
+        val field = compose.onNodeWithTag("field")
+        // The field is focused and holds text that is not a number; it wrote nothing.
+        field.performTextReplacement(".")
+        // Something else stores 60 meanwhile (as tick-fill will).
+        queue.post {
+            stored = 60.0
+            changes.emit(Unit)
+        }
+        settle()
+        compose.onNodeWithTag("leave").performClick()
+
+        // Leaving must show the outside value, not write the old empty value over it.
+        compose.waitUntil(5_000) { text() == "60" }
+        settle()
+        assertEquals(60.0, stored!!, 0.0)
+    }
+
+    @Test
+    fun leavingWithInvalidTextAfterAnOutsideChangeOverItsOwnWriteKeepsTheOutsideValue() {
+        stored = 60.0
+        showField()
+        compose.waitUntil(5_000) { text() == "60" }
+        val field = compose.onNodeWithTag("field")
+        field.performTextReplacement("7") // the field's own write
+        settle()
+        compose.waitUntil(5_000) { stored == 7.0 }
+        field.performTextReplacement("7..") // now invalid
+        queue.post { // an outside write lands after the field's own
+            stored = 80.0
+            changes.emit(Unit)
+        }
+        settle()
+        compose.onNodeWithTag("leave").performClick()
+
+        compose.waitUntil(5_000) { text() == "80" }
+        settle()
+        assertEquals(80.0, stored!!, 0.0)
+    }
+
+    @Test
     fun leavingTheFieldWithValidTextKeepsIt() {
         stored = 60.0
         showField()

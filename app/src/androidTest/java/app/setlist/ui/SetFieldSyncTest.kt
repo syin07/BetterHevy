@@ -69,6 +69,26 @@ class SetFieldSyncTest {
         }
     }
 
+    @Test
+    fun aNotificationTapWhileTheAppIsOpenOpensTheWorkout() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitForTag(TestTags.START_WORKOUT)
+            // The app is running on Home; the tap arrives as a new intent.
+            // Delivered the way the system delivers it to a running singleTask activity.
+            scenario.onActivity { activity ->
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(
+                    activity,
+                    // A copy of the launch intent plus the extra: MainActivity keeps the
+                    // new intent, and ActivityScenario recognises its activity by intent.
+                    android.content.Intent(activity.intent)
+                        .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_WORKOUT),
+                )
+            }
+            compose.waitForTag(TestTags.WORKOUT_SCREEN)
+            compose.waitForTag(weightTag)
+        }
+    }
+
     private fun openWorkout() {
         compose.onNodeWithTag(TestTags.START_WORKOUT).performClick() // reads "Resume workout"
         compose.waitForTag(weightTag)

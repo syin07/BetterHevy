@@ -189,10 +189,12 @@ class FieldCodecTest {
         assertEquals(1000.0 / 300, value(FieldType.PACE, "500"), 1e-9)
         assertEquals(1000.0 / 90, value(FieldType.PACE, "130"), 1e-9)
         assertEquals(1609.344 / 480, value(FieldType.PACE, "8:00", imperial), 1e-9)
-        assertEquals(1000.0 / (999 * 60 + 59), value(FieldType.PACE, "999:59"), 1e-9)
-        assertEquals(1000.0 / 5, value(FieldType.PACE, "5"), 1e-9)
+        assertEquals(1000.0 / 36000, value(FieldType.PACE, "600:00"), 1e-9)
+        assertEquals(1000.0 / 30, value(FieldType.PACE, "30"), 1e-9)
+        assertEquals(1609.344 / 48, value(FieldType.PACE, "0:48", imperial), 1e-9)
+        assertEquals(1609.344 / 57936, value(FieldType.PACE, "965:36", imperial), 1e-9)
         assertEquals(1000.0 / (12345 / 100 * 60 + 45), value(FieldType.PACE, "12345"), 1e-9)
-        assertInvalid(FieldType.PACE, "0:00", "0", "00", "5:75", "90", "5:7", "5:", ":30", "1:2:3", "1:05:00", "1000:00", "123456", "-5:00")
+        assertInvalid(FieldType.PACE, "0:00", "0", "00", "5", "0:29", "600:01", "999:59", "5:75", "90", "5:7", "5:", ":30", "1:2:3", "1:05:00", "1000:00", "123456", "-5:00")
     }
 
     @Test
@@ -248,10 +250,16 @@ class FieldCodecTest {
     @Test
     fun paceRoundTripsEveryWholeSecondPace() {
         for (u in both) {
+            // The accepted range: 0:30 to 600:00 per km, 0:48 to 965:36 per mile.
+            val range = if (u == metric) 30..36000 else 48..57936
             for (secs in 1..(999 * 60 + 59)) {
                 val text = "${secs / 60}:${(secs % 60).toString().padStart(2, '0')}"
-                val si = value(FieldType.PACE, text, u)
-                assertEquals("$text in $u", text, fmt(FieldType.PACE, si, u))
+                if (secs in range) {
+                    val si = value(FieldType.PACE, text, u)
+                    assertEquals("$text in $u", text, fmt(FieldType.PACE, si, u))
+                } else {
+                    assertEquals("$text in $u", ParseResult.Invalid, parse(FieldType.PACE, text, u))
+                }
             }
         }
     }
@@ -284,5 +292,37 @@ class FieldCodecTest {
         assertTrue(!FieldCodec.sameDisplay(FieldType.WEIGHT, 60.0, 60.005, metric))
         assertTrue(FieldCodec.sameDisplay(FieldType.WEIGHT, null, null, metric))
         assertTrue(!FieldCodec.sameDisplay(FieldType.WEIGHT, null, 0.0, metric))
+    }
+
+    @Test
+    fun everyAcceptedPaceCanBeShownAndReEnteredInBothSystemsAsPaceAndAsSpeed() {
+        var accepted = 0
+        for (from in listOf(UnitPrefs.METRIC, UnitPrefs.IMPERIAL)) {
+            for (seconds in 1..(999 * 60 + 59)) {
+                val text = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+                val parsed = FieldCodec.parse(FieldType.PACE, text, from) as? ParseResult.Value ?: continue
+                accepted++
+                for (to in listOf(UnitPrefs.METRIC, UnitPrefs.IMPERIAL)) {
+                    val pace = FieldCodec.format(FieldType.PACE, parsed.si, to)
+                    assertTrue("pace $text ($from) shows empty in $to", pace.isNotEmpty())
+                    assertTrue(
+                        "pace $text ($from) shows as $pace in $to, which does not parse",
+                        FieldCodec.parse(FieldType.PACE, pace, to) is ParseResult.Value,
+                    )
+                    val speed = FieldCodec.format(FieldType.SPEED, parsed.si, to)
+                    assertTrue(
+                        "pace $text ($from) shows as speed $speed in $to, which does not parse",
+                        FieldCodec.parse(FieldType.SPEED, speed, to) is ParseResult.Value,
+                    )
+                }
+            }
+        }
+        assertTrue("most paces are accepted", accepted > 90_000)
+        // Ordinary paces are untouched by the limits.
+        assertTrue(FieldCodec.parse(FieldType.PACE, "5:30", UnitPrefs.METRIC) is ParseResult.Value)
+        assertTrue(FieldCodec.parse(FieldType.PACE, "25:00", UnitPrefs.IMPERIAL) is ParseResult.Value)
+        // Far too slow to show per mile, and far too fast to show as a speed.
+        assertEquals(ParseResult.Invalid, FieldCodec.parse(FieldType.PACE, "700:00", UnitPrefs.METRIC))
+        assertEquals(ParseResult.Invalid, FieldCodec.parse(FieldType.PACE, "0:01", UnitPrefs.METRIC))
     }
 }

@@ -71,7 +71,8 @@ object FieldCodec {
             FieldType.INCLINE -> decimalIn(t, 1, BigDecimal("100"))
             FieldType.RPE -> decimalIn(t, 1, BigDecimal("10"))?.takeIf { it >= 1.0 && (it * 2) % 1.0 == 0.0 }
             FieldType.DURATION -> durationSeconds(t)?.toDouble()
-            FieldType.PACE -> paceSeconds(t)?.takeIf { it > 0 }?.let { units.distance.metresPerUnit / it }
+            FieldType.PACE -> paceSeconds(t)?.takeIf { paceInRange(it, units.distance) }
+                ?.let { units.distance.metresPerUnit / it }
         }
         return if (si == null) ParseResult.Invalid else ParseResult.Value(si)
     }
@@ -84,6 +85,21 @@ object FieldCodec {
 
     /** Largest pace shown or accepted: 999:59. Slower paces show as empty. */
     private const val MAX_PACE_SECONDS = 999L * 60 + 59
+
+    /**
+     * Accepted paces: 0:30 to 600:00 per km, and the same range expressed per mile
+     * (0:48 to 965:36). The two ranges map onto each other when a pace is shown in
+     * the other unit and rounded to a whole second, so a pace typed in one system can
+     * always be shown and typed again in the other, and its speed is always within
+     * the speed limits.
+     */
+    private const val MIN_PACE_S_PER_KM = 30L
+    private const val MAX_PACE_S_PER_KM = 600L * 60
+
+    private fun paceInRange(seconds: Long, unit: DistanceUnit): Boolean {
+        val perKm = unit.metresPerUnit / DistanceUnit.KM.metresPerUnit
+        return seconds >= Math.round(MIN_PACE_S_PER_KM * perKm) && seconds <= Math.round(MAX_PACE_S_PER_KM * perKm)
+    }
 
     // Larger-unit bounds in SI-per-unit terms: 9999.99 mi in metres, 999.9 mph in metres per hour.
     private val MAX_DISTANCE_M = BigDecimal("9999.99") * BigDecimal("1609.344")

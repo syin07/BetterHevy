@@ -10,46 +10,36 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$DIR")"
 . "$DIR/env.sh"
 
-# The lock lives in a fixed per-user place, so every worktree and shell agrees on it.
-LOCK_HOME="$HOME/.cache/setlist"
-LOCK="$LOCK_HOME/emu-test.lock"
-mkdir -p "$LOCK_HOME"
-waited=0
-while ! mkdir "$LOCK" 2>/dev/null; do
-  holder="$(cat "$LOCK/pid" 2>/dev/null || echo "")"
-  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-    # The holder died. Take the stale lock over atomically: only one waiter can win
-    # the rename, and it re-checks the pid inside what it renamed before deleting,
-    # so a lock another run has just taken is never removed.
-    stale="$LOCK.stale.$$"
-    if mv "$LOCK" "$stale" 2>/dev/null; then
-      if [ "$(cat "$stale/pid" 2>/dev/null || echo "")" = "$holder" ]; then
-        rm -rf "$stale"
-      else
-        mv "$stale" "$LOCK" 2>/dev/null || rm -rf "$stale"
-      fi
-    fi
-    continue
-  fi
-  if [ "$waited" -eq 0 ]; then echo "Waiting for another emulator test run to finish..."; fi
-  waited=$((waited + 5))
-  if [ "$waited" -gt 3600 ]; then echo "Gave up waiting for the emulator lock" >&2; exit 1; fi
-  sleep 5
-done
-echo $$ > "$LOCK/pid"
-# Released only when this script exits. On INT or TERM the shell first waits for the
-# running Gradle command to end, so the lock is never freed while tests still run.
-trap 'rm -rf "$LOCK"' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+# One run at a time, enforced with a kernel file lock held by a small perl wrapper
+# around this script. The kernel releases it when the wrapper exits, however it
+# exits, so there is no stale lock to clean up and no takeover race. The lock file
+# is in a fixed per-user place, so every worktree and shell agrees on it.
+if [ "${SETLIST_EMU_LOCKED:-}" != "1" ]; then
+  LOCK_HOME="$HOME/.cache/setlist"
+  mkdir -p "$LOCK_HOME"
+  export SETLIST_EMU_LOCKED=1
+  exec perl -e '
+    use Fcntl qw(:flock);
+    my $lock = shift;
+    open(my $fh, ">>", $lock) or die "cannot open $lock: $!";
+    unless (flock($fh, LOCK_EX | LOCK_NB)) {
+      print "Waiting for another emulator test run to finish...\n";
+      flock($fh, LOCK_EX) or die "cannot lock $lock: $!";
+    }
+    # Keep holding the lock until the test run itself has ended.
+    $SIG{INT} = $SIG{TERM} = "IGNORE";
+    my $rc = system(@ARGV);
+    exit($rc == -1 ? 1 : ($rc & 127) ? 128 + ($rc & 127) : $rc >> 8);
+  ' "$LOCK_HOME/emu-test.flock" "$0" "$@"
+fi
 
 # Start (or create) the emulator while holding the lock, so two runs cannot both do it.
 "$DIR/emulator.sh" start test
 
 export ANDROID_SERIAL="$SETLIST_TEST_SERIAL"
 # If an earlier run was killed outright, its app may still be running on the device.
-adb -s "$ANDROID_SERIAL" shell am force-stop app.setlist >/dev/null 2>&1 || true
-adb -s "$ANDROID_SERIAL" shell am force-stop app.setlist.test >/dev/null 2>&1 || true
+perl -e 'alarm shift; exec @ARGV' 15 adb -s "$ANDROID_SERIAL" shell am force-stop app.setlist >/dev/null 2>&1 || true
+perl -e 'alarm shift; exec @ARGV' 15 adb -s "$ANDROID_SERIAL" shell am force-stop app.setlist.test >/dev/null 2>&1 || true
 cd "$ROOT"
 if [ "$#" -gt 0 ]; then
   ./gradlew :app:connectedDebugAndroidTest \
