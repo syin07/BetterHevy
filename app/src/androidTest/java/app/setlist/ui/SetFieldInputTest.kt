@@ -54,6 +54,10 @@ class SetFieldInputTest {
     @Volatile private var writeDelayMillis = 0L
     @Volatile private var failNextWrite = false
 
+    /** When set, the fake store behaves like auto-calculation: a cleared cell is refilled with this. */
+    @Volatile private var calculatedValue: Double? = null
+    @Volatile private var storedIsCalculated = false
+
     @After
     fun tearDown() = scope.cancel()
 
@@ -63,7 +67,14 @@ class SetFieldInputTest {
             failNextWrite = false
             error("disk full")
         }
-        stored = value
+        val refill = calculatedValue
+        if (value == null && refill != null) {
+            stored = refill
+            storedIsCalculated = true
+        } else {
+            stored = value
+            storedIsCalculated = false
+        }
         changes.emit(Unit)
     }
 
@@ -81,6 +92,7 @@ class SetFieldInputTest {
                     units = UnitPrefs.METRIC,
                     onValueChange = ::write,
                     writeSeqNow = { queue.posted },
+                    calculated = storedIsCalculated && snapshot.value == stored,
                     testTag = "field",
                 )
             }
@@ -215,6 +227,29 @@ class SetFieldInputTest {
         compose.waitUntil(5_000) { text() == "60" }
         settle()
         assertEquals(60.0, stored!!, 0.0)
+    }
+
+    @Test
+    fun anAbandonedEditOfACalculatedValueGivesTheCellBackToTheCalculation() {
+        // The cell shows a calculated 12; the store recalculates whenever it is cleared.
+        calculatedValue = 12.0
+        stored = 12.0
+        storedIsCalculated = true
+        showField()
+        compose.waitUntil(5_000) { text() == "12" }
+        val field = compose.onNodeWithTag("field")
+
+        field.performTextReplacement("5") // a valid first keystroke: stored as typed
+        settle()
+        compose.waitUntil(5_000) { stored == 5.0 && !storedIsCalculated }
+        field.performTextReplacement("5..") // abandoned
+        compose.onNodeWithTag("leave").performClick()
+
+        // Not "12 as a typed number": the cell is cleared and the calculation refills it.
+        compose.waitUntil(5_000) { text() == "12" }
+        settle()
+        assertEquals(12.0, stored!!, 0.0)
+        assertEquals(true, storedIsCalculated)
     }
 
     @Test

@@ -73,7 +73,9 @@ private val SetFieldFilter = InputTransformation {
  *   is recreated, or a card scrolls out and in) uses it to wait for a snapshot that
  *   includes whatever it wrote before.
  * @param placeholder greyed text shown while empty (the previous workout's value).
- * @param calculated shows the value in italics (auto-calculated, PRD 4.5).
+ * @param calculated the value was auto-calculated, not typed (PRD 4.5): it is shown in
+ *   italics, and an abandoned edit hands the cell back to the calculation instead of
+ *   writing the old number back as if it had been typed.
  */
 @Composable
 fun SetFieldInput(
@@ -116,6 +118,8 @@ fun SetFieldInput(
     var focused by remember { mutableStateOf(false) }
     // The value the field had when it last gained focus: what an abandoned edit goes back to.
     var valueAtFocus by remember { mutableStateOf(value) }
+    var calculatedAtFocus by remember { mutableStateOf(calculated) }
+    val currentCalculated by rememberUpdatedState(calculated)
     var writeSeqAtFocus by remember { mutableLongStateOf(0L) }
 
     /** What the database holds, or will hold once this field's pending write lands. */
@@ -181,6 +185,7 @@ fun SetFieldInput(
             .onFocusChanged { focusState ->
                 if (!focused && focusState.isFocused) {
                     valueAtFocus = expected()
+                    calculatedAtFocus = currentCalculated
                     writeSeqAtFocus = writeSeqNow()
                 }
                 if (focused && !focusState.isFocused) {
@@ -203,7 +208,10 @@ fun SetFieldInput(
                             val ownWriteStands = lastWriteSeq > storedVersion ||
                                 FieldCodec.sameDisplay(field, storedValue, lastWritten, currentUnits)
                             if (wroteDuringFocus && ownWriteStands) {
-                                val restore = valueAtFocus
+                                // A value that was calculated when the edit began is
+                                // not written back as a typed number: clearing the
+                                // cell lets the calculation fill it again.
+                                val restore = if (calculatedAtFocus) null else valueAtFocus
                                 if (!FieldCodec.sameDisplay(field, restore, expected(), currentUnits)) {
                                     lastWritten = restore
                                     lastWriteSeq = currentOnValueChange(restore)
