@@ -27,11 +27,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.setlist.R
+import app.setlist.core.AutoCalc
+import app.setlist.core.FieldCodec
 import app.setlist.core.FieldType
 import app.setlist.core.UnitPrefs
 import app.setlist.data.model.WorkoutSet
@@ -55,7 +58,9 @@ internal fun SetRow(
     onSetDone: (setId: Long, done: Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val hasAnyValue = columns.any { set.values[it] != null }
+    // A row can be ticked when it has a value, or a placeholder that ticking would fill in.
+    val canTick = columns.any { set.values[it] != null || set.placeholder?.get(it) != null }
+    val style = CellStyle.forColumns(columns.size)
     val writes = appContainer().writes
     val dismissState = rememberSwipeToDismissBoxState()
     val currentOnDelete by rememberUpdatedState(onDelete)
@@ -106,7 +111,7 @@ internal fun SetRow(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().background(rowColor).padding(vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().background(rowColor).padding(vertical = 2.dp),
         ) {
             Text(
                 "${setIndex + 1}",
@@ -117,6 +122,7 @@ internal fun SetRow(
             columns.forEach { field ->
                 // Keyed by field: a cell keeps its own text state when columns are reordered.
                 key(field) {
+                    val calculated = set.values[field] != null && AutoCalc.isAuto(set.autoMask, field)
                     SetFieldInput(
                         field = field,
                         value = set.values[field],
@@ -124,7 +130,14 @@ internal fun SetRow(
                         units = units,
                         onValueChange = { onSetField(set.id, field, it) },
                         writeSeqNow = { writes.posted },
-                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                        placeholder = set.placeholder?.get(field)?.let { FieldCodec.format(field, it, units) },
+                        calculated = calculated,
+                        fontSize = style.valueSize,
+                        horizontalPadding = style.textPadding,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = CellGutter)
+                            .semantics { if (calculated) stateDescription = "calculated" },
                         testTag = TestTags.setField(exerciseIndex, setIndex, field.name),
                         description = "${field.label}, set ${setIndex + 1}",
                     )
@@ -134,12 +147,18 @@ internal fun SetRow(
             Checkbox(
                 checked = set.done,
                 onCheckedChange = { onSetDone(set.id, it) },
-                // A row with no values cannot be ticked (PRD 4.3). Placeholders arrive in M1.
-                enabled = set.done || hasAnyValue,
+                // A row with no values and no placeholders cannot be ticked (PRD 4.3).
+                enabled = set.done || canTick,
                 modifier = Modifier
                     .size(DoneWidth)
                     .testTag(TestTags.setDone(exerciseIndex, setIndex))
-                    .semantics { contentDescription = "Set ${setIndex + 1} done" },
+                    .semantics {
+                        contentDescription = if (set.done || canTick) {
+                            "Set ${setIndex + 1} done"
+                        } else {
+                            "Set ${setIndex + 1}: enter a value first"
+                        }
+                    },
             )
         }
     }

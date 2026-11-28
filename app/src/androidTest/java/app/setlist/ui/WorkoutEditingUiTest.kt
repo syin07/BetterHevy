@@ -473,4 +473,75 @@ class WorkoutEditingUiTest {
             assertEquals(eight, storedNames())
         }
     }
+
+    // ---- Drag follow-ups (SAN-186) ----
+
+    private fun tapHandle(index: Int) {
+        compose.onNodeWithTag(TestTags.dragHandle(index)).performTouchInput {
+            down(center)
+            up()
+        }
+    }
+
+    @Test
+    fun aPlainTapOnAHandleLeavesTheOrderAndTheCardsAlone() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openWorkout()
+            waitForTitles("Bench Press", "Squat", "Deadlift")
+            val tops = (0..2).map { top(TestTags.exerciseTitle(it)) }
+
+            tapHandle(1)
+            compose.waitForIdle()
+
+            assertEquals(listOf("Bench Press", "Squat", "Deadlift"), (0..2).map { titleText(it) })
+            assertEquals(listOf("Bench Press", "Squat", "Deadlift"), storedNames())
+            // No card is lifted or displaced.
+            assertEquals(tops, (0..2).map { top(TestTags.exerciseTitle(it)) })
+        }
+    }
+
+    @Test
+    fun aTapOnAHandleWhileAMoveIsBeingSavedKeepsTheNewOrder() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openWorkout()
+            waitForTitles("Bench Press", "Squat", "Deadlift")
+            val step = top(TestTags.exerciseTitle(1)) - top(TestTags.exerciseTitle(0))
+
+            drag(0, step * 0.9f)
+            // Straight away, before the move has necessarily reached the database.
+            tapHandle(2)
+            compose.waitForIdle()
+            assertEquals(listOf("Squat", "Bench Press", "Deadlift"), (0..2).map { titleText(it) })
+            waitForTitles("Squat", "Bench Press", "Deadlift")
+            assertEquals(listOf("Squat", "Bench Press", "Deadlift"), storedNames())
+        }
+    }
+
+    @Test
+    fun aSecondFingerOnAnotherHandleDuringADragIsIgnored() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openWorkout()
+            waitForTitles("Bench Press", "Squat", "Deadlift")
+            val h0 = compose.onNodeWithTag(TestTags.dragHandle(0)).fetchSemanticsNode().boundsInRoot.center
+            val h1 = compose.onNodeWithTag(TestTags.dragHandle(1)).fetchSemanticsNode().boundsInRoot.center
+
+            compose.onRoot().performTouchInput {
+                down(0, h0)
+                updatePointerBy(0, Offset(0f, 10f))
+                move()
+                // A second finger on the next card's handle, dragged far down.
+                down(1, h1)
+                repeat(12) {
+                    updatePointerBy(1, Offset(0f, 45f))
+                    move()
+                }
+                up(1)
+                up(0)
+            }
+            compose.waitForIdle()
+            // Finger 0 only moved 10 px: nothing may have been reordered by finger 1.
+            assertEquals(listOf("Bench Press", "Squat", "Deadlift"), (0..2).map { titleText(it) })
+            assertEquals(listOf("Bench Press", "Squat", "Deadlift"), storedNames())
+        }
+    }
 }

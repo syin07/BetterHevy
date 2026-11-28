@@ -26,7 +26,11 @@ import app.setlist.data.model.WorkoutExercise
  * other direction, so cards of different heights never swap back and forth.
  */
 @Stable
-internal class CardReorderState(private val listState: LazyListState) {
+internal class CardReorderState(
+    private val listState: LazyListState,
+    /** Items before the first card in the list (the workout note): list index minus this is a card position. */
+    private val headerItems: Int = 0,
+) {
     /** Card ids in the order to show, or null to show the stored order. */
     var order by mutableStateOf<List<Long>?>(null)
         private set
@@ -44,15 +48,24 @@ internal class CardReorderState(private val listState: LazyListState) {
     private var totalDrag by mutableFloatStateOf(0f)
     private var pendingSeq = -1L
 
+    /** The order that was being shown (a move still being saved) when the drag began. */
+    private var priorOrder: List<Long>? = null
+
     fun shown(stored: List<WorkoutExercise>): List<WorkoutExercise> {
         val wanted = order ?: return stored
         val byId = stored.associateBy { it.id }
         return wanted.mapNotNull { byId[it] } + stored.filter { it.id !in wanted }
     }
 
-    fun start(id: Long, currentIds: List<Long>) {
+    /**
+     * Starts dragging card [id]. Returns false, and changes nothing, when a drag is already in
+     * progress (a second finger on another handle) or the card is not on screen.
+     */
+    fun start(id: Long, currentIds: List<Long>): Boolean {
+        if (draggedId != null) return false
         val cards = listState.layoutInfo.visibleItemsInfo.filter { it.key is Long }
-        val me = cards.firstOrNull { it.key == id } ?: return
+        val me = cards.firstOrNull { it.key == id } ?: return false
+        priorOrder = order
         baseOrder = currentIds
         order = currentIds
         draggedId = id
@@ -62,10 +75,12 @@ internal class CardReorderState(private val listState: LazyListState) {
         firstPos = currentIds.indexOf(cards[0].key as Long)
         startOffset = me.offset.toFloat()
         totalDrag = 0f
+        return true
     }
 
-    fun drag(dy: Float) {
-        if (draggedId == null) return
+    /** Moves the dragged card; ignored unless [id] owns the drag. */
+    fun drag(id: Long, dy: Float) {
+        if (draggedId != id) return
         totalDrag += dy
         settle()
     }
@@ -87,7 +102,8 @@ internal class CardReorderState(private val listState: LazyListState) {
         var cur = order ?: return
         val size = sizes[id] ?: return
         val drawnTop = startOffset + totalDrag
-        val first = listState.firstVisibleItemIndex
+        val firstIndex = listState.firstVisibleItemIndex
+        val first = firstIndex - headerItems
         var touchedFirst = false
         repeat(cur.size) {
             val pos = cur.indexOf(id)
@@ -112,7 +128,7 @@ internal class CardReorderState(private val listState: LazyListState) {
             // that item's key; pin the scroll position instead. The pin is applied by
             // [applyPendingPin] once the new order has been composed: requesting it here would
             // re-measure the list with the old order and re-record the old first key.
-            if (touchedFirst && pin == null) pin = first to listState.firstVisibleItemScrollOffset
+            if (touchedFirst && pin == null) pin = firstIndex to listState.firstVisibleItemScrollOffset
             order = cur
         }
     }
@@ -135,11 +151,13 @@ internal class CardReorderState(private val listState: LazyListState) {
     }
 
     /**
-     * Ends the drag. Returns (from, to) when the order changed; call [moveQueued] next.
-     * [presentIds] are the cards that still exist: one removed during the drag is ignored.
+     * Ends the drag of card [id]; ignored unless it owns the drag. Returns (from, to) when the
+     * order changed; call [moveQueued] next. [presentIds] are the cards that still exist: one
+     * removed during the drag is ignored. When nothing changed, the order that was pending
+     * before the drag is shown again, so a tap never flashes the old order.
      */
-    fun end(presentIds: List<Long>): Pair<Int, Int>? {
-        val id = draggedId ?: return null
+    fun end(id: Long, presentIds: List<Long>): Pair<Int, Int>? {
+        if (draggedId != id) return null
         settle() // any swap still owed
         draggedId = null
         totalDrag = 0f
@@ -148,9 +166,11 @@ internal class CardReorderState(private val listState: LazyListState) {
         val from = base.indexOf(id)
         val to = current?.indexOf(id) ?: -1
         if (current == null || from < 0 || to < 0 || from == to) {
-            order = null
+            order = priorOrder
+            priorOrder = null
             return null
         }
+        priorOrder = null
         return from to to
     }
 
@@ -159,11 +179,16 @@ internal class CardReorderState(private val listState: LazyListState) {
         pendingSeq = seq
     }
 
-    /** The gesture was cancelled or its card left the screen: forget the drag. */
-    fun cancel() {
+    /**
+     * The gesture of card [id] was cancelled or the card left the screen: forget the drag and
+     * show the order that was pending before it. Ignored unless [id] owns the drag.
+     */
+    fun cancel(id: Long) {
+        if (draggedId != id) return
         draggedId = null
         totalDrag = 0f
-        order = null
+        order = priorOrder
+        priorOrder = null
     }
 
     /** Called with each snapshot: drops the local order once the database has caught up. */

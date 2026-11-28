@@ -26,7 +26,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.semantics
+import app.setlist.ui.common.appContainer
 import app.setlist.R
 import app.setlist.core.FieldCodec
 import app.setlist.core.FieldType
@@ -37,8 +42,23 @@ import app.setlist.ui.common.TestTags
 // One exercise of the active workout: title row (drag handle, name, menu), column headers,
 // set rows, Add set.
 
-internal val SetNumberWidth = 36.dp
+internal val SetNumberWidth = 28.dp
 internal val DoneWidth = 48.dp
+internal val CellGutter = 1.dp
+
+/**
+ * Text sizes and padding of a card's cells, chosen by the number of columns so that five
+ * columns fit one line at 130% font scale on a 411 dp wide screen (PRD 5).
+ */
+internal data class CellStyle(val valueSize: TextUnit, val labelSize: TextUnit, val textPadding: Dp) {
+    companion object {
+        fun forColumns(count: Int): CellStyle = when {
+            count >= 5 -> CellStyle(12.sp, 10.sp, 2.dp)
+            count == 4 -> CellStyle(14.sp, 11.sp, 4.dp)
+            else -> CellStyle(16.sp, 12.sp, 6.dp)
+        }
+    }
+}
 
 @Composable
 internal fun ExerciseCard(
@@ -53,11 +73,27 @@ internal fun ExerciseCard(
     onDeleteSet: (setId: Long) -> Unit,
     onMove: (from: Int, to: Int) -> Unit,
     onRemove: () -> Unit,
+    onNote: (String) -> Long,
+    onEditColumns: (List<FieldType>) -> Unit,
     dragHandleModifier: Modifier,
     modifier: Modifier = Modifier,
 ) {
     val doneSets = exercise.sets.count { it.done }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
+    var editingColumns by rememberSaveable { mutableStateOf(false) }
+    val style = CellStyle.forColumns(exercise.columns.size)
+    val writes = appContainer().writes
+    if (editingColumns) {
+        EditColumnsDialog(
+            exerciseName = exercise.name,
+            columns = exercise.columns,
+            onSave = {
+                editingColumns = false
+                onEditColumns(it)
+            },
+            onCancel = { editingColumns = false },
+        )
+    }
     if (confirmRemove) {
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
@@ -83,7 +119,7 @@ internal fun ExerciseCard(
         )
     }
     Card(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
@@ -112,17 +148,33 @@ internal fun ExerciseCard(
                     canMoveDown = exerciseIndex < exerciseCount - 1,
                     onMoveUp = { onMove(exerciseIndex, exerciseIndex - 1) },
                     onMoveDown = { onMove(exerciseIndex, exerciseIndex + 1) },
+                    onEditColumns = { editingColumns = true },
                     onRemove = { if (doneSets > 0) confirmRemove = true else onRemove() },
                 )
             }
-            Column(modifier = Modifier.padding(start = 8.dp)) {
-                // Header row: one label per configured column (PRD 4.5).
+            NoteField(
+                stored = exercise.note,
+                version = version,
+                placeholder = "Note",
+                onChange = onNote,
+                writeSeqNow = { writes.posted },
+                testTag = TestTags.exerciseNote(exerciseIndex),
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+            Column {
+                // Header row: name over unit for each configured column (PRD 4.5).
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    HeaderCell("Set", Modifier.width(SetNumberWidth))
+                    HeaderCell("Set", "", style.labelSize, Modifier.width(SetNumberWidth))
                     exercise.columns.forEach { field ->
-                        HeaderCell(headerLabel(field, units), Modifier.weight(1f).padding(horizontal = 4.dp))
+                        HeaderCell(
+                            field.label,
+                            unitLine(field, units),
+                            style.labelSize,
+                            Modifier.weight(1f).padding(horizontal = CellGutter)
+                                .testTag(TestTags.columnHeader(exerciseIndex, field.name)),
+                        )
                     }
-                    HeaderCell("Done", Modifier.width(DoneWidth))
+                    HeaderCell("Done", "", style.labelSize, Modifier.width(DoneWidth))
                 }
                 exercise.sets.forEachIndexed { setIndex, set ->
                     // Keyed by id: each row keeps its own text state when a row above it is deleted.
@@ -152,21 +204,36 @@ internal fun ExerciseCard(
     }
 }
 
-private fun headerLabel(field: FieldType, units: UnitPrefs): String = when (field) {
-    FieldType.WEIGHT, FieldType.DISTANCE -> "${field.label} (${FieldCodec.header(field, units)})"
-    FieldType.SPEED, FieldType.PACE -> FieldCodec.header(field, units)
-    else -> field.label
+/** The second header line: the unit, for fields that have one. */
+private fun unitLine(field: FieldType, units: UnitPrefs): String = when (field) {
+    FieldType.WEIGHT, FieldType.DISTANCE, FieldType.SPEED, FieldType.PACE, FieldType.INCLINE ->
+        FieldCodec.header(field, units)
+    else -> ""
 }
 
+/** Two lines, each on one line only (never wrapped or ellipsised, so a clip is detectable). */
 @Composable
-private fun HeaderCell(text: String, modifier: Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier,
-    )
+private fun HeaderCell(name: String, unit: String, size: TextUnit, modifier: Modifier) {
+    val style = MaterialTheme.typography.labelMedium.copy(fontSize = size)
+    Column(
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            name,
+            style = style,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            unit.ifEmpty { " " },
+            style = style,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
 }

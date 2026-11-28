@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.setlist.WriteQueue
 import app.setlist.core.FieldType
+import app.setlist.core.UnitPrefs
+import app.setlist.data.ExerciseRepository
+import app.setlist.data.SettingsRepository
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.model.FinishResult
 import app.setlist.data.model.WorkoutDetail
@@ -12,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -28,8 +32,9 @@ sealed interface ActiveWorkoutState {
     /**
      * @param version how many queued writes [detail] is known to include. Set fields
      *   use it to ignore snapshots older than their own latest edit.
+     * @param units the user's display units; changing them re-renders without touching stored values.
      */
-    data class Active(val detail: WorkoutDetail, val version: Long) : ActiveWorkoutState
+    data class Active(val detail: WorkoutDetail, val version: Long, val units: UnitPrefs) : ActiveWorkoutState
 }
 
 /** What the Finish button leads to. */
@@ -49,6 +54,8 @@ sealed interface FinishPrompt {
 class ActiveWorkoutViewModel(
     private val workouts: WorkoutRepository,
     private val writes: WriteQueue,
+    private val exercises: ExerciseRepository,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
 
     val state: StateFlow<ActiveWorkoutState> = workouts.activeWorkout
@@ -57,10 +64,14 @@ class ActiveWorkoutViewModel(
             if (id == null) {
                 flowOf(ActiveWorkoutState.None)
             } else {
-                writes.versioned(workouts.workoutTablesChanged) { workouts.getWorkout(id) }
-                    .map { (version, detail) ->
-                        if (detail == null) ActiveWorkoutState.None else ActiveWorkoutState.Active(detail, version)
-                    }
+                // Units are a read-only input: combined here so a change re-renders the cards.
+                // The exercises' columns are part of the snapshot (the tables are watched).
+                combine(
+                    writes.versioned(workouts.workoutTablesChanged) { workouts.getWorkout(id) },
+                    settings.unitPrefs,
+                ) { (version, detail), units ->
+                    if (detail == null) ActiveWorkoutState.None else ActiveWorkoutState.Active(detail, version, units)
+                }
                     .distinctUntilChanged()
             }
         }
@@ -78,6 +89,20 @@ class ActiveWorkoutViewModel(
     /** Writes one typed value. Returns the write's sequence number (see WriteQueue). */
     fun setField(setId: Long, field: FieldType, value: Double?): Long =
         writes.post { workouts.setField(setId, field, value) }
+
+    /** Saves a workout note as typed. Returns the write's sequence number. */
+    fun setWorkoutNote(note: String): Long {
+        val workoutId = activeWorkoutId() ?: return -1L
+        return writes.post { workouts.setWorkoutNote(workoutId, note) }
+    }
+
+    fun setExerciseNote(workoutExerciseId: Long, note: String): Long =
+        writes.post { workouts.setExerciseNote(workoutExerciseId, note) }
+
+    /** Changes an exercise's columns everywhere; values in removed columns are kept. */
+    fun setColumns(exerciseId: Long, columns: List<FieldType>) {
+        writes.post { exercises.setColumns(exerciseId, columns) }
+    }
 
     fun setDone(setId: Long, done: Boolean) {
         writes.post { workouts.setDone(setId, done) }
