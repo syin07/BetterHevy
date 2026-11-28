@@ -4,6 +4,11 @@ package app.setlist.data
  * The backup file's tables and columns, written out by hand on purpose: the file
  * format must not change by accident when the database schema does. A test compares
  * this list with the real schema so a schema change forces a decision here.
+ *
+ * When the schema gains a column or table: bump `BackupRepository.VERSION`, keep reading
+ * version 1 files by filling the new columns with their defaults in memory before the
+ * checks, and never edit the committed fixture `setlist-backup-v1.json` (it proves old
+ * backups still import).
  */
 internal object BackupFormat {
     enum class Type { LONG, INT, REAL, TEXT, BOOL }
@@ -71,9 +76,6 @@ internal object BackupFormat {
 
     fun table(name: String): Table = TABLES.first { it.name == name }
 
-    /** Children first, for deleting. */
-    val DELETE_ORDER: List<String> = listOf(
-        "sets", "workout_exercises", "routine_exercises", "routines",
-        "exercise_columns", "workouts", "exercises", "settings",
-    )
+    /** Children first, for deleting: [TABLES] is parents first, so this is its reverse. */
+    val DELETE_ORDER: List<String> = TABLES.map { it.name }.reversed()
 }

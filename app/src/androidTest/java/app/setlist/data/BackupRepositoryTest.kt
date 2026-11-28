@@ -33,6 +33,11 @@ class BackupRepositoryTest {
     private lateinit var sourceBackup: BackupRepository
     private lateinit var targetBackup: BackupRepository
 
+    private val EXPECTED_V1_COUNTS = mapOf(
+        "exercises" to 67, "exercise_columns" to 119, "workouts" to 3, "workout_exercises" to 2,
+        "sets" to 3, "routines" to 1, "routine_exercises" to 2, "settings" to 3,
+    )
+
     @Before
     fun setUp() {
         source = TestSupport.inMemoryDatabase()
@@ -56,11 +61,13 @@ class BackupRepositoryTest {
         ExerciseRepository(db, clock).seedBuiltInsIfNeeded()
         sql(db, "UPDATE exercises SET name = ? WHERE id = 1", "Renamed built-in$tag \"q\"")
         sql(db, "INSERT INTO exercises (name, category, archived, restSeconds, createdAt) VALUES (?, 'CHEST', 1, 45, 5)", "Archivé 日本語 🏋$tag")
-        sql(db, "INSERT INTO exercises (name, category, archived, restSeconds, createdAt) VALUES (?, 'LEGS', 0, 0, 6)", "Line\nbreak\ttab$tag")
+        sql(db, "INSERT INTO exercises (name, category, archived, restSeconds, createdAt) VALUES (?, 'LEGS', 0, 0, -6)", "Line\nbreak\ttab$tag")
         val a = 1
         val b = 2
         sql(db, "INSERT INTO workouts (name, startedAt, finishedAt, note, routineId) VALUES (?, 1000, 5000, ?, 3)", "Done \"w\"$tag", "note\nwith \"quotes\" и эмодзи 😀")
         sql(db, "INSERT INTO workouts (name, startedAt, finishedAt, note, routineId) VALUES ('Active', 9000, NULL, '', NULL)")
+        // A Long above 2^53 and a negative Long must survive exactly.
+        sql(db, "INSERT INTO workouts (name, startedAt, finishedAt, note, routineId) VALUES ('Big', ?, ?, '', -7)", Long.MAX_VALUE - 1, Long.MAX_VALUE)
         sql(db, "INSERT INTO workout_exercises (workoutId, exerciseId, position, note) VALUES (1, $a, 0, 'ex note')")
         sql(db, "INSERT INTO workout_exercises (workoutId, exerciseId, position, note) VALUES (2, $b, 0, '')")
         sql(
@@ -125,7 +132,7 @@ class BackupRepositoryTest {
 
         val bytes = exportBytes(sourceBackup)
         val result = import(targetBackup, bytes)
-        assertEquals(ImportResult.Success(2, before.getValue("exercises").size), result)
+        assertEquals(ImportResult.Success(3, before.getValue("exercises").size), result)
 
         assertEquals(before, dump(target))
         val sixtyOne = (dump(target).getValue("sets")[0][5] as Double)
@@ -145,7 +152,7 @@ class BackupRepositoryTest {
         seedFull(target, " other")
         sql(target, "INSERT INTO routines (name, position, createdAt) VALUES ('Extra', 5, 1)")
         val expected = dump(source)
-        assertEquals(ImportResult.Success(2, expected.getValue("exercises").size), import(targetBackup, exportBytes(sourceBackup)))
+        assertEquals(ImportResult.Success(3, expected.getValue("exercises").size), import(targetBackup, exportBytes(sourceBackup)))
         assertEquals(expected, dump(target))
 
         val maxId = expected.getValue("workouts").maxOf { it[0] as Long }
@@ -189,6 +196,11 @@ class BackupRepositoryTest {
             "duplicate keys" to tableEdit("workouts") { it + it.first() },
             "duplicate names" to rowEdit("exercises", 1) { it + ("name" to ((good["tables"] as JsonObject)["exercises"] as JsonArray)[0].let { e -> (e as JsonObject)["name"]!! }) },
             "two active" to rowEdit("workouts", 0) { it + ("finishedAt" to JsonNull) },
+            "bad routine_exercises.routineId" to rowEdit("routine_exercises", 0) { it + ("routineId" to JsonPrimitive(999)) },
+            "bad workout_exercises.exerciseId" to rowEdit("workout_exercises", 0) { it + ("exerciseId" to JsonPrimitive(99999)) },
+            "int out of range" to rowEdit("sets", 0) { it + ("reps" to JsonPrimitive(Int.MAX_VALUE.toLong() + 1)) },
+            "version 0" to JsonObject(good + ("version" to JsonPrimitive(0))).toString().toByteArray(),
+            "version negative" to JsonObject(good + ("version" to JsonPrimitive(-3))).toString().toByteArray(),
         )
         for ((label, bytes) in cases) {
             val r = import(targetBackup, bytes)
@@ -211,6 +223,38 @@ class BackupRepositoryTest {
         val bytes = JsonObject(good + ("extra" to JsonPrimitive(1))).toString().toByteArray()
         assertTrue(import(targetBackup, bytes) is ImportResult.Success)
         assertEquals(dump(source), dump(target))
+    }
+
+    @Test
+    fun oddlyWrittenNewerVersionsAreNewer() {
+        seedFull(source)
+        seedFull(target, " keep")
+        val before = dump(target)
+        val text = String(exportBytes(sourceBackup), Charsets.UTF_8)
+        fun withVersion(v: String) = text.replace("\"version\":1,", "\"version\":$v,").also { assertTrue(it != text) }.toByteArray()
+        assertEquals(ImportResult.NewerVersion(1000, 1), import(targetBackup, withVersion("1e3")))
+        assertEquals(ImportResult.NewerVersion(Int.MAX_VALUE, 1), import(targetBackup, withVersion("99999999999999999999999")))
+        assertEquals(ImportResult.NewerVersion(Int.MAX_VALUE, 1), import(targetBackup, withVersion("3000000000")))
+        assertEquals(before, dump(target))
+    }
+
+    /** The committed v1 file must keep importing whatever happens to the schema. Never edit it. */
+    @Test
+    fun frozenVersion1BackupStillImports() {
+        val bytes = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context
+            .assets.open("backup/setlist-backup-v1.json").use { it.readBytes() }
+        seedFull(target, " old")
+        val result = import(targetBackup, bytes)
+        assertTrue("$result", result is ImportResult.Success)
+        val d = dump(target)
+        assertEquals(EXPECTED_V1_COUNTS, d.mapValues { it.value.size })
+        assertEquals(ImportResult.Success(3, EXPECTED_V1_COUNTS.getValue("exercises")), result)
+        val workouts = d.getValue("workouts")
+        assertEquals(Long.MAX_VALUE - 1, workouts[2][2])
+        assertEquals(Long.MAX_VALUE, workouts[2][3])
+        assertEquals(61.23496995.toBits(), (d.getValue("sets")[0][5] as Double).toBits())
+        assertEquals("Done \"w\"", workouts[0][1])
+        assertTrue(d.getValue("settings").any { it[0] == "default_rest_seconds" && it[1] == "120" })
     }
 
     @Test
@@ -246,7 +290,7 @@ class BackupRepositoryTest {
         }
         delay(300)
         assertTrue(import(targetBackup, bytes) is ImportResult.Success)
-        assertEquals(1, collected.await().size)
+        assertEquals(2, collected.await().size)
     }
 
     @Test
@@ -257,6 +301,7 @@ class BackupRepositoryTest {
             while (it.moveToNext()) actualTables.add(it.getString(0))
         }
         assertEquals(BackupFormat.TABLES.map { it.name }.sorted(), actualTables.sorted())
+        assertEquals(BackupFormat.TABLES.map { it.name }.sorted(), BackupFormat.DELETE_ORDER.sorted())
         for (t in BackupFormat.TABLES) {
             val actual = HashMap<String, Pair<String, Boolean>>()
             val pk = HashMap<Int, String>()

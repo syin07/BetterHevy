@@ -18,11 +18,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
+import java.math.BigDecimal
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import kotlin.coroutines.cancellation.CancellationException
@@ -41,23 +41,30 @@ sealed interface ImportResult {
 /**
  * Export and import of the whole database as one versioned JSON document
  * (PRD 4.9, decision 0009). Streams only; nothing here touches the network.
+ * Import must run through the write queue with the active workout screen closed (see [import]).
  */
 class BackupRepository(private val db: SetlistDatabase, private val clock: Clock) {
 
-    /** Writes the whole database as one JSON document (UTF-8) to [out]. Does not close it. */
+    /**
+     * Writes the whole database as one JSON document (UTF-8) to [out]. Does not close it.
+     * An [IOException] from [out] propagates to the caller. Safe to call from the main
+     * thread: the encoding runs on `Dispatchers.Default` and the writing on `Dispatchers.IO`.
+     */
     suspend fun export(out: OutputStream) {
         val tables = db.withTransaction {
             val sdb = db.openHelper.writableDatabase
             BackupFormat.TABLES.associate { it.name to readTable(sdb, it) }
         }
-        val doc = buildJsonObject {
-            put("format", FORMAT)
-            put("version", VERSION)
-            put("exportedAt", clock.nowMillis())
-            put("schemaVersion", SetlistDatabase.VERSION)
-            put("tables", JsonObject(tables))
+        val bytes = withContext(Dispatchers.Default) {
+            val doc = buildJsonObject {
+                put("format", FORMAT)
+                put("version", VERSION)
+                put("exportedAt", clock.nowMillis())
+                put("schemaVersion", SetlistDatabase.VERSION)
+                put("tables", JsonObject(tables))
+            }
+            doc.toString().toByteArray(StandardCharsets.UTF_8)
         }
-        val bytes = doc.toString().toByteArray(StandardCharsets.UTF_8)
         withContext(Dispatchers.IO) {
             out.write(bytes)
             out.flush()
@@ -89,7 +96,14 @@ class BackupRepository(private val db: SetlistDatabase, private val clock: Clock
         return JsonArray(rows)
     }
 
-    /** Reads a backup from [input] and replaces all current data, or changes nothing. Does not close it. */
+    /**
+     * Reads a backup from [input] and replaces all current data, or changes nothing. Does not close it.
+     *
+     * Callers must run this through the app's write queue
+     * (`container.writes.run { backup.import(stream) }`) and must close the active workout
+     * screen first: writes still queued for the old data are addressed by row id and would
+     * otherwise land on imported rows. Reading, parsing and checking run off the main thread.
+     */
     suspend fun import(input: InputStream): ImportResult {
         val checked = withContext(Dispatchers.IO) { readAndCheck(input) }
         val data = when (checked) {
@@ -127,25 +141,21 @@ class BackupRepository(private val db: SetlistDatabase, private val clock: Clock
 
     private fun damaged(table: String, index: Int) = Bad("The backup file is damaged ($table row ${index + 1}).")
 
-    private fun readAndCheck(input: InputStream): Checked {
-        val bytes = try {
-            readLimited(input)
+    private fun readAndCheck(input: InputStream): Checked = try {
+        readAndCheckUnguarded(input)
+    } catch (e: OutOfMemoryError) {
+        invalid(TOO_LARGE)
+    }
+
+    private fun readAndCheckUnguarded(input: InputStream): Checked {
+        val root = try {
+            Json.parseToJsonElement(readText(input))
         } catch (e: Bad) {
             return invalid(e.reason)
         } catch (e: IOException) {
             return invalid("The file could not be read.")
-        }
-        val text = try {
-            StandardCharsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(bytes)).toString()
-        } catch (e: CharacterCodingException) {
-            return invalid(NOT_A_BACKUP)
-        }
-        val root = try {
-            Json.parseToJsonElement(text)
         } catch (e: Exception) {
+            // Includes invalid UTF-8 and malformed JSON.
             return invalid(NOT_A_BACKUP)
         } catch (e: StackOverflowError) {
             return invalid(NOT_A_BACKUP)
@@ -159,29 +169,40 @@ class BackupRepository(private val db: SetlistDatabase, private val clock: Clock
         }
     }
 
-    private fun readLimited(input: InputStream): ByteArray {
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(64 * 1024)
+    /** Collects the bytes in one buffer and decodes it strictly, so the bytes are freed before parsing. */
+    private class Bytes : ByteArrayOutputStream() {
+        fun buffer(): ByteBuffer = ByteBuffer.wrap(buf, 0, count)
+    }
+
+    private fun readText(input: InputStream): String {
+        val bytes = Bytes()
+        val chunk = ByteArray(64 * 1024)
         var total = 0L
         while (true) {
-            val n = input.read(buf)
+            val n = input.read(chunk)
             if (n < 0) break
             total += n
-            if (total > MAX_BYTES) throw Bad("The file is too large to be a Setlist backup.")
-            out.write(buf, 0, n)
+            if (total > MAX_BYTES) throw Bad(TOO_LARGE)
+            bytes.write(chunk, 0, n)
         }
-        return out.toByteArray()
+        return StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(bytes.buffer()).toString()
     }
 
     private fun check(root: JsonElement): Checked {
         if (root !is JsonObject) throw Bad(NOT_A_BACKUP)
         val format = root["format"] as? JsonPrimitive
         if (format == null || !format.isString || format.content != FORMAT) throw Bad(NOT_A_BACKUP)
-        val version = (root["version"] as? JsonPrimitive)
-            ?.takeIf { !it.isString }?.content?.toLongOrNull()
-            ?: throw Bad("The backup file has no valid version number.")
-        if (version > VERSION) throw NewerVersionSignal(version.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-        if (version < 1) throw Bad("The backup file has no valid version number.")
+        val noVersion = Bad("The backup file has no valid version number.")
+        val version = (root["version"] as? JsonPrimitive)?.takeIf { !it.isString }
+            ?.content?.toBigDecimalOrNull() ?: throw noVersion
+        // A positive number above ours is a newer file, however it is written (1e3, 99999999999999999999).
+        if (version > BigDecimal(VERSION)) {
+            throw NewerVersionSignal(if (version > BigDecimal(Int.MAX_VALUE)) Int.MAX_VALUE else version.toInt())
+        }
+        if (version < BigDecimal.ONE || version.stripTrailingZeros().scale() > 0) throw noVersion
         val tables = root["tables"] as? JsonObject ?: throw Bad("The backup file is damaged (no tables).")
 
         val rows = LinkedHashMap<String, List<Array<Any?>>>()
@@ -291,7 +312,8 @@ class BackupRepository(private val db: SetlistDatabase, private val clock: Clock
     companion object {
         const val FORMAT = "setlist-backup"
         const val VERSION = 1
-        private const val MAX_BYTES = 64L * 1024 * 1024
+        private const val MAX_BYTES = 32L * 1024 * 1024
+        private const val TOO_LARGE = "The file is too large to be a Setlist backup."
         private const val NOT_A_BACKUP = "This is not a Setlist backup file."
     }
 }
