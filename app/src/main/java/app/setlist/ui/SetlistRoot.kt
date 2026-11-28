@@ -53,6 +53,7 @@ import app.setlist.ui.common.appViewModel
 import app.setlist.ui.common.rememberElapsedSeconds
 import app.setlist.ui.exercises.ExercisePickerScreen
 import app.setlist.ui.history.HistoryScreen
+import app.setlist.ui.history.WorkoutDetailScreen
 import app.setlist.ui.home.HomeScreen
 import app.setlist.ui.progress.ExerciseGraphScreen
 import app.setlist.ui.progress.ProgressScreen
@@ -81,6 +82,11 @@ object Routes {
 
     /** The exercise picker opened from the routine editor; it hands the id back to the editor. */
     const val PICK_ROUTINE_EXERCISE = "routines/pick"
+
+    /** One finished workout, full-screen above the tabs (PRD 4.6). */
+    const val WORKOUT_DETAIL = "history/{workoutId}"
+
+    fun workoutDetail(workoutId: Long) = "history/$workoutId"
 
     fun routineEditor(routineId: Long?) = "routines/edit/${routineId ?: -1L}"
 
@@ -205,7 +211,6 @@ fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = 
                     onEditRoutine = { id -> nav.navigate(Routes.routineEditor(id)) { launchSingleTop = true } },
                 )
             }
-            composable(Routes.HISTORY) { HistoryScreen() }
             composable(Routes.PROGRESS) {
                 ProgressScreen(onOpenExercise = { id ->
                     nav.navigate(Routes.exerciseGraph(id)) { launchSingleTop = true }
@@ -218,6 +223,25 @@ fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = 
                 ExerciseGraphScreen(
                     exerciseId = entry.arguments?.getLong("exerciseId") ?: 0L,
                     onBack = { nav.popBackStack() },
+                )
+            }
+            composable(Routes.HISTORY) {
+                HistoryScreen(
+                    onOpenWorkout = { id -> nav.navigate(Routes.workoutDetail(id)) { launchSingleTop = true } },
+                )
+            }
+            composable(
+                Routes.WORKOUT_DETAIL,
+                arguments = listOf(navArgument("workoutId") { type = NavType.LongType }),
+            ) { entry ->
+                WorkoutDetailScreen(
+                    workoutId = entry.arguments?.getLong("workoutId") ?: 0L,
+                    // By route, so a second call (back after a delete, say) cannot pop the tab underneath.
+                    onBack = { nav.popBackStack(Routes.WORKOUT_DETAIL, inclusive = true) },
+                    onOpenActiveWorkout = {
+                        nav.popBackStack(Routes.WORKOUT_DETAIL, inclusive = true)
+                        nav.openWorkout()
+                    },
                 )
             }
             composable(Routes.SETTINGS) { SettingsScreen() }
