@@ -49,8 +49,8 @@ import app.setlist.ui.common.rememberElapsedSeconds
  * @param onFinished the workout was finished.
  */
 @Composable
-fun ActiveWorkoutScreen(onClose: () -> Unit, onFinished: () -> Unit) {
-    val vm = appViewModel { ActiveWorkoutViewModel(it.workouts, it.exercises, it.writes) }
+fun ActiveWorkoutScreen(onClose: () -> Unit, onAddExercise: () -> Unit, onFinished: () -> Unit) {
+    val vm = appViewModel { ActiveWorkoutViewModel(it.workouts, it.writes) }
     val state by vm.state.collectAsStateWithLifecycle()
     val finishPrompt by vm.finishPrompt.collectAsStateWithLifecycle()
 
@@ -65,7 +65,7 @@ fun ActiveWorkoutScreen(onClose: () -> Unit, onFinished: () -> Unit) {
             units = UnitPrefs.METRIC,
             onClose = onClose,
             onFinish = vm::requestFinish,
-            onAddExercise = vm::addHardCodedExercise,
+            onAddExercise = onAddExercise,
             onAddSet = vm::addSet,
             onSetField = vm::setField,
             onSetDone = vm::setDone,

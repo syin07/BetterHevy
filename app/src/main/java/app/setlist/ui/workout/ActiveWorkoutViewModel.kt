@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.setlist.WriteQueue
 import app.setlist.core.FieldType
-import app.setlist.data.ExerciseRepository
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.model.FinishResult
 import app.setlist.data.model.WorkoutDetail
@@ -49,7 +48,6 @@ sealed interface FinishPrompt {
 @OptIn(ExperimentalCoroutinesApi::class)
 class ActiveWorkoutViewModel(
     private val workouts: WorkoutRepository,
-    private val exercises: ExerciseRepository,
     private val writes: WriteQueue,
 ) : ViewModel() {
 
@@ -72,15 +70,6 @@ class ActiveWorkoutViewModel(
     val finishPrompt: StateFlow<FinishPrompt?> = _finishPrompt.asStateFlow()
 
     private fun activeWorkoutId(): Long? = (state.value as? ActiveWorkoutState.Active)?.detail?.workout?.id
-
-    /** M0 thin path: adds the built-in Bench Press. The exercise picker replaces this in M1. */
-    fun addHardCodedExercise() {
-        val workoutId = activeWorkoutId() ?: return
-        writes.post {
-            val exercise = exercises.findByName("Bench Press") ?: return@post
-            workouts.addExercise(workoutId, exercise.id)
-        }
-    }
 
     fun addSet(workoutExerciseId: Long) {
         writes.post { workouts.addSet(workoutExerciseId) }
