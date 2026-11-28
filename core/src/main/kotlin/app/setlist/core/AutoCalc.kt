@@ -1,0 +1,76 @@
+package app.setlist.core
+
+import kotlin.math.roundToLong
+
+/**
+ * Auto-calculation of the third of distance, duration and speed (PRD 4.5). Pure logic.
+ * A typed value always wins over a calculated one; calculated values are tracked in a
+ * per-set bit mask indexed by [FieldType.ordinal] (PACE shares the SPEED bit).
+ */
+object AutoCalc {
+    data class Result(val values: SetValues, val autoMask: Int)
+
+    private val trio = listOf(FieldType.DISTANCE, FieldType.DURATION, FieldType.SPEED)
+
+    private fun inTrio(field: FieldType): Boolean = field in trio || field == FieldType.PACE
+
+    private fun bit(field: FieldType): Int {
+        val f = if (field == FieldType.PACE) FieldType.SPEED else field
+        return 1 shl f.ordinal
+    }
+
+    /** True if the quantity behind [field] is marked auto-calculated in [autoMask]. PACE answers for SPEED. */
+    fun isAuto(autoMask: Int, field: FieldType): Boolean =
+        inTrio(field) && (autoMask and bit(field)) != 0
+
+    /** Applies one typed edit and returns the row's new values and mask. */
+    fun applyEdit(
+        values: SetValues,
+        autoMask: Int,
+        columns: List<FieldType>,
+        edited: FieldType,
+        newValue: Double?,
+    ): Result {
+        val written = values.with(edited, newValue)
+        if (!inTrio(edited)) return Result(written, autoMask)
+        return recalculate(written, autoMask and bit(edited).inv(), columns)
+    }
+
+    /** Re-derives calculated values without an edit (for example after the visible columns changed). */
+    fun recalculate(values: SetValues, autoMask: Int, columns: List<FieldType>): Result {
+        var v = values
+        var mask = autoMask
+        val speedVisible = FieldType.SPEED in columns || FieldType.PACE in columns
+        val typed = trio.filter { v[it] != null && (mask and bit(it)) == 0 }
+
+        if (typed.size == 2) {
+            val target = trio.first { it !in typed }
+            val visible = when (target) {
+                FieldType.DISTANCE -> FieldType.DISTANCE in columns
+                FieldType.DURATION -> FieldType.DURATION in columns
+                else -> speedVisible
+            }
+            if (visible) {
+                val d = v.distanceM
+                val t = v.durationS
+                val s = v.speedMps
+                val calc: Double? = when (target) {
+                    FieldType.DISTANCE -> s!! * t!!
+                    FieldType.DURATION -> if (s!! > 0.0) (d!! / s).roundToLong().toDouble() else null
+                    else -> if (t!! > 0.0) d!! / t else null
+                }
+                val ok = calc != null && calc.isFinite() && calc >= 0.0
+                v = v.with(target, if (ok) calc else null)
+                mask = if (ok) mask or bit(target) else mask and bit(target).inv()
+                return Result(v, mask)
+            }
+        }
+        for (q in trio) {
+            if ((mask and bit(q)) != 0) {
+                v = v.with(q, null)
+                mask = mask and bit(q).inv()
+            }
+        }
+        return Result(v, mask)
+    }
+}
