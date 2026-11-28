@@ -35,7 +35,7 @@ import org.junit.runner.RunWith
 
 private class FakeAlarms : AlarmSetter {
     val exactAt = mutableListOf<Long>()
-    var cancels = 0
+    @Volatile var cancels = 0
     override fun canScheduleExact() = true
     override fun setExact(atMillis: Long, pending: PendingIntent) { exactAt += atMillis }
     override fun setInexact(atMillis: Long, pending: PendingIntent) { exactAt += atMillis }
@@ -300,7 +300,7 @@ class RestTimerUiTest {
         compose.onNodeWithTag(TestTags.REST_SKIP).performClick()
         noBar()
         waitForStored(false)
-        assertTrue(alarms.cancels > cancelsBefore)
+        waitForCancelAfter(cancelsBefore)
         assertEquals(0, vibrations)
     }
 
@@ -315,6 +315,13 @@ class RestTimerUiTest {
         noBar()
         waitForStored(false)
         waitUntilVibrations(1)
+    }
+
+    /** The stored keys go before the alarm is cancelled (same lock), so wait for the cancel. */
+    private fun waitForCancelAfter(before: Int) {
+        val end = System.currentTimeMillis() + 5_000
+        while (alarms.cancels <= before && System.currentTimeMillis() < end) Thread.sleep(25)
+        assertTrue("the alarm was not cancelled", alarms.cancels > before)
     }
 
     private fun waitUntilVibrations(count: Int) {
@@ -431,7 +438,7 @@ class RestTimerUiTest {
         compose.waitForTag(TestTags.CONFIRM)
         compose.onNodeWithTag(TestTags.CONFIRM).performClick()
         waitForStored(false)
-        assertTrue(alarms.cancels > cancelsBefore)
+        waitForCancelAfter(cancelsBefore)
         assertEquals(0, vibrations)
     }
 
@@ -447,7 +454,7 @@ class RestTimerUiTest {
         compose.waitForTag(TestTags.CONFIRM)
         compose.onNodeWithTag(TestTags.CONFIRM).performClick()
         waitForStored(false)
-        assertTrue(alarms.cancels > cancelsBefore)
+        waitForCancelAfter(cancelsBefore)
         assertEquals(0, vibrations)
     }
 }
