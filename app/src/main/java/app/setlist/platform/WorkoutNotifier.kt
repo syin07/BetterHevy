@@ -55,7 +55,12 @@ class WorkoutNotifier(
 
     /** Re-evaluates at once, for example after the permission dialog closed. */
     fun refresh() {
-        scope.launch { apply() }
+        scope.launch {
+            // Before the first value there is nothing to decide, and cancelling would
+            // flicker a notification that is still showing from before the restart.
+            if (!firstApply.isCompleted) return@launch
+            apply()
+        }
     }
 
     @SuppressLint("MissingPermission") // canPost() checks it.

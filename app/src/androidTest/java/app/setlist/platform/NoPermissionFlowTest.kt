@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import app.setlist.MainActivity
 import app.setlist.TestSupport
 import app.setlist.ui.common.TestTags
@@ -48,8 +50,22 @@ class NoPermissionFlowTest {
     @After
     fun tearDown() {
         container.canPostOverride = null
+        finishMainActivities()
         TestSupport.resetApp()
         manager.cancel(NotificationChannels.NOTIFICATION_WORKOUT)
+    }
+
+    /** Closes activities started outside an ActivityScenario (the notification tap). */
+    private fun finishMainActivities() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            listOf(Stage.RESUMED, Stage.PAUSED, Stage.STOPPED)
+                .flatMap { monitor.getActivitiesInStage(it) }
+                .filterIsInstance<MainActivity>()
+                .forEach { it.finish() }
+        }
+        instrumentation.waitForIdleSync()
     }
 
     @Test

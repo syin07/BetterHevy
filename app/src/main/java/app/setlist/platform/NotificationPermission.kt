@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import app.setlist.WriteQueue
 import app.setlist.data.SettingsRepository
 import app.setlist.ui.common.appContainer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -33,14 +34,24 @@ class NotificationPermissionGate(
     private val requestPermission: (onResult: (Boolean) -> Unit) -> Unit,
     private val refresh: () -> Unit,
 ) {
+    @Volatile
+    private var asked = false
+
     suspend fun run(then: () -> Unit) {
         if (sdkInt < 33 || isGranted()) return then()
-        val asked = try {
+        if (asked) return then()
+        val stored = try {
             settings.notificationPermissionAsked()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             true // Cannot tell: do not nag, do not block the start.
         }
-        if (asked) return then()
+        // Checked again: a second call may have asked while this one was reading.
+        if (stored || asked) return then()
+        // In memory first: the write below is only queued, so a fast second call
+        // would otherwise still read "not asked" from the database.
+        asked = true
         // Recorded before the dialog opens, so it is asked once whatever the answer.
         // Through the queue: a failure reaches the snackbar and never blocks the start.
         writes.post { settings.setNotificationPermissionAsked() }

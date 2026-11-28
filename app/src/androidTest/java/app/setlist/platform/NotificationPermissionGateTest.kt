@@ -73,6 +73,16 @@ class NotificationPermissionGateTest {
     }
 
     @Test
+    fun twoQuickCallsAskOnlyOnce() = runBlocking {
+        val gate = gate()
+        // No waiting for the queued write of the first call in between.
+        gate.run { thens++ }
+        gate.run { thens++ }
+        assertEquals(1, requests)
+        assertEquals(2, thens)
+    }
+
+    @Test
     fun neverAsksWhenAlreadyAsked() = runBlocking {
         container.writes.run { container.settings.setNotificationPermissionAsked() }
         gate().run { thens++ }
