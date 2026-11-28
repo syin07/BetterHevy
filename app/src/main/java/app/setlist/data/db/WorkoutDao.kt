@@ -241,4 +241,24 @@ abstract class WorkoutDao {
 
     @Query("UPDATE workouts SET startedAt = :startedAt, finishedAt = :finishedAt WHERE id = :id")
     abstract suspend fun setTimes(id: Long, startedAt: Long, finishedAt: Long)
+
+    // Personal records
+
+    /** Every completed set of [exerciseId], from every workout; uses the exerciseId index. */
+    @Query(
+        """
+        SELECT s.id AS id, s.prType AS prType, w.id AS workoutId, w.startedAt AS startedAt,
+          w.finishedAt AS finishedAt, we.position AS cardPosition, s.position AS setPosition,
+          s.completedAt AS completedAt, s.weightKg AS weightKg, s.reps AS reps,
+          s.distanceM AS distanceM, s.durationS AS durationS, s.speedMps AS speedMps
+        FROM workout_exercises we
+        JOIN sets s ON s.workoutExerciseId = we.id
+        JOIN workouts w ON w.id = we.workoutId
+        WHERE we.exerciseId = :exerciseId AND s.done = 1
+        """,
+    )
+    abstract suspend fun getCompletedSetsOfExercise(exerciseId: Long): List<RecordSetRow>
+
+    @Query("UPDATE sets SET prType = :prType WHERE id = :id")
+    abstract suspend fun setPrType(id: Long, prType: String?)
 }
