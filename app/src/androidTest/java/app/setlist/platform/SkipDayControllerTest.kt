@@ -65,7 +65,7 @@ class SkipDayControllerTest {
             InstrumentationRegistry.getInstrumentation().uiAutomation
                 .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
-        manager.cancel(TEST_ID)
+        cancelAndWait()
         db = TestSupport.inMemoryDatabase()
         settings = SettingsRepository(db.settingsDao())
         workouts = WorkoutRepository(db, clock)
@@ -82,7 +82,7 @@ class SkipDayControllerTest {
     fun tearDown() {
         scheduler.cancel()
         scope.cancel()
-        manager.cancel(TEST_ID)
+        cancelAndWait()
         db.close()
     }
 
@@ -98,6 +98,35 @@ class SkipDayControllerTest {
             Thread.sleep(20)
         }
         throw AssertionError("Timed out: $message")
+    }
+
+    // The notification manager posts and cancels asynchronously, so tests never read
+    // the active list once and trust it: they wait for the state they expect.
+    private fun find() = manager.activeNotifications.firstOrNull { it.id == TEST_ID }
+
+    private fun awaitPosted(): android.service.notification.StatusBarNotification {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            find()?.let { return it }
+            Thread.sleep(25)
+        }
+        throw AssertionError("notification $TEST_ID was not posted within 5 s")
+    }
+
+    /** Asserts nothing is (or becomes) posted: the id must stay absent for half a second. */
+    private fun assertNotPosted() {
+        val deadline = System.currentTimeMillis() + 500
+        while (System.currentTimeMillis() < deadline) {
+            if (find() != null) throw AssertionError("notification $TEST_ID is posted but should not be")
+            Thread.sleep(25)
+        }
+    }
+
+    private fun cancelAndWait() {
+        manager.cancel(TEST_ID)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (find() != null && System.currentTimeMillis() < deadline) Thread.sleep(25)
+        kotlin.check(find() == null) { "notification $TEST_ID could not be cancelled" }
     }
 
     @Test
@@ -130,7 +159,7 @@ class SkipDayControllerTest {
     }
 
     @Test
-    fun syncFollowsTheSetting() = runBlocking {
+    fun syncFollowsTheSetting() = runBlocking<Unit> {
         scheduler.sync()
         assertTrue(scheduler.isScheduled())
         settings.setSkipDayEnabled(false)
@@ -142,15 +171,15 @@ class SkipDayControllerTest {
     }
 
     @Test
-    fun onAlarmSchedulesTomorrowAndPosts() = runBlocking {
+    fun onAlarmSchedulesTomorrowAndPosts() = runBlocking<Unit> {
         clock.now = millis(20)
         controller().onAlarm()
         assertEquals(listOf(millis(20) + 24 * 3600_000L), alarms.exactAt)
-        assertTrue(manager.activeNotifications.any { it.id == TEST_ID })
+        awaitPosted()
     }
 
     @Test
-    fun onAlarmSchedulesEvenWhenTheCheckThrows() = runBlocking {
+    fun onAlarmSchedulesEvenWhenTheCheckThrows() = runBlocking<Unit> {
         clock.now = millis(20)
         controller(run = { error("boom") }).onAlarm()
         assertEquals(1, alarms.exactAt.size)
@@ -158,7 +187,7 @@ class SkipDayControllerTest {
     }
 
     @Test
-    fun startBootAndSettingChangedNeverPost() = runBlocking {
+    fun startBootAndSettingChangedNeverPost() = runBlocking<Unit> {
         clock.now = millis(21) // after 20:00, nothing posted today
         val controller = controller()
         controller.onAppStart()
@@ -170,7 +199,7 @@ class SkipDayControllerTest {
         settings.setSkipDayEnabled(true)
         controller.onSettingChanged()
         waitUntil("scheduled again") { scheduler.isScheduled() }
-        assertNull(manager.activeNotifications.firstOrNull { it.id == TEST_ID })
+        assertNotPosted()
         assertNull(settings.skipDayLastPosted())
         assertNull(settings.skipDayLastEvaluated())
     }
