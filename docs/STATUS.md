@@ -31,27 +31,24 @@ Merged so far (each through the gate: full check, hands-on run where there is so
 
 ## In flight
 
-State when the lead's session paused on 2026-11-28 (usage limit). Nothing below is merged yet.
+Nothing below is merged yet.
 
 | Issue | Branch | State and next step |
 | --- | --- | --- |
-| SAN-160, SAN-161 History: list by month, detail, edit, delete, Save as routine, Repeat | `worktree-agent-af09138d5f2850796` (bdb1cf1, rebased on main) | Reviewer PASS, follow-ups done by the worker. The lead's full check passed on the rebased branch (321 emulator tests, 0 failures). Next: hands-on with screenshots at default and 130%, attach to SAN-160, merge. |
 | SAN-186 Workout screen: placeholders, tick-fill, notes, units, italics for calculated values, Edit columns, five columns at 130% | `worktree-agent-a22fe0a5fb48328be` (d1ef052) | Reviewer PASS. Non-blocking follow-ups sent to the worker (check its branch for a newer commit): make the tap-while-saving test hold the write queue; give the five-column test a fixed 411 dp width and 1 dp of header slack; use the small 12 sp text only when the font scale needs it; cap note length (2,000 characters); test removing a column whose cell has focus. Then rebase (`TestTags.kt` conflict: keep both sides), full check, hands-on, screenshots, merge. |
 | SAN-170 Workout summary after finishing | `worktree-agent-aaff19548ea783a2f` | Review round 1 BLOCK (the Done button sat under the system navigation bar). Fixed by the worker in 1d28786; the second review was requested and had not come back. On PASS: the lead's gate. |
 | SAN-187 Rest timer | worker's own worktree under `.claude/worktrees/` | Worker in progress (first round). Then reviewer, then the lead's gate. It touches `ui/workout` at a few points; rebase it after SAN-186 merges. |
 
-Merged in this session after the table above was last written: SAN-172 and SAN-173 (Settings with export and import; ceb6f31) and the M6 release work SAN-174 to SAN-178 (0b2d719). Release key: `~/setlist-release/` (owner must copy that folder somewhere safe).
+Merged most recently: SAN-160 and SAN-161 (History; 61b4e8c), SAN-172 and SAN-173 (Settings with export and import; ceb6f31) and the M6 release work SAN-174 to SAN-178 (0b2d719). Release key: `~/setlist-release/` (owner must copy that folder somewhere safe).
 
 ## Next up
 
-1. Finish the four branches above through the merge gate, in this order: History, SAN-186, SAN-170, SAN-187.
+1. Finish the three branches above through the merge gate, in this order: SAN-170, SAN-186, SAN-187.
 2. SAN-168: celebrations (confetti, haptic, record badges on the workout screen; the Settings switch already stores `celebrations_enabled`), after SAN-186.
 3. SAN-166: performance pass on the release build. First numbers with 500 workouts and 20,000 sets (import `scripts/make-large-backup.py` output through Settings): import about 5 s; cold start 0.4 to 1.5 s (0.4 to 0.6 s with an empty database). Scrolling frame times on the headless emulator are the same with an empty database as with the large one (about 60 ms median: the emulator renders in software), so they say nothing about the data; record this in a decision and rely on the timed emulator tests (History rows in 160 ms, detail in 0.5 s, Progress within 3 s).
 4. Tracker: close the coarse issues whose work is merged (SAN-144, 145, 146, 151, 153, 157 now; SAN-148, 150, 152, 154, 155, 156 after SAN-186; SAN-149 after SAN-187; SAN-160, 161, 170, 168, 166 as they merge).
 5. Docs: add Settings, History detail, summary and rest timer to `docs/ARCHITECTURE.md`; log decisions for the summary's behaviour, the History empty-row rule, device-local settings keys and the performance method.
 6. Final: full suite on main, `scripts/verify-upgrade.py`, `scripts/release.sh` from clean main, then `docs/STATUS.md` begins with DONE.
-
-Lead emulator (emulator-5554) note: a release build with the large history is installed. Run `adb -s emulator-5554 uninstall app.setlist` before installing a debug build there.
 
 Tracker note: issues are moved to In Progress when a worker starts and to Done with the merge commit when merged. The In Review step is recorded in the table above rather than in Linear, to keep tracker traffic down.
 
@@ -90,7 +87,8 @@ All are in `docs/decisions/`:
 - 0007: the workout notification is a plain ongoing notification with a system chronometer, not a foreground service; permission is asked once, when a new workout starts.
 - 0008: product choices in M1: placeholder source and matching, name uniqueness, what counts as a used exercise, auto-calculation edge cases, the comparison table, record priority.
 - 0009: charts are drawn with Compose Canvas (no library); the backup is one hand-mapped JSON file, version 1, and an import restores exactly what was exported.
-- 0011 (with the release branch): release build signed with one key outside the repo, pinned by its public fingerprint; no code shrinking; version code from the commit count.
+- 0012: choices in the History, Progress and Settings screens (edits saved at once, empty rows removed, phone-specific settings left out of backups, import refused during a workout).
+- 0011: release build signed with one key outside the repo, pinned by its public fingerprint; no code shrinking; version code from the commit count.
 - 0010: the skip-day reminder is decided once, when the 20:00 alarm fires, and never as a catch-up (a phone that is off at 20:00 gets none that day); a new exercise in a routine starts with 3 sets (1 to 20).
 
 ## How to run, test and build

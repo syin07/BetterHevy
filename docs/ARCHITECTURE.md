@@ -21,7 +21,7 @@ app/                      Gradle module :app. The Android application.
   app.setlist.platform    WorkoutNotifier, NotificationChannels, NotificationPermissionGate,
                           SkipDay* (controller, scheduler, check, receiver), BootReceiver
   schemas/                Exported Room schema, one JSON file per database version
-scripts/                  Emulator, test and check scripts
+scripts/                  Emulator, test, check and release scripts (see the Commands table in CLAUDE.md)
 ```
 
 Dependencies point one way: `ui` → `data` → `core`. `platform` uses `data` and `core`. `core` depends on nothing.
@@ -59,7 +59,7 @@ Screens talk only to repositories, obtained from `AppContainer`:
 - `RoutineRepository`: routines with their exercises; create, update, duplicate, delete, create from a workout.
 - `ProgressRepository`: weekly totals, logged exercises with a trend, one exercise's history. Collect its flows only while the screen is visible.
 - `BackupRepository`: `export(out)` and all-or-nothing `import(input)` of one JSON file (format in decision 0009; the frozen version 1 sample is `app/src/androidTest/assets/backup/setlist-backup-v1.json`). Import runs through `writes.run { }` with no workout screen open.
-- `SettingsRepository`: units, default rest, switches, and small persistent state, as typed accessors over the key-value table.
+- `SettingsRepository`: units, default rest, switches, and small persistent state, as typed accessors over the key-value table. Keys in `DEVICE_LOCAL_KEYS` describe this phone only and are left out of backups (decision 0012).
 
 Reads are `Flow`s from Room and update on their own after any write.
 
@@ -84,7 +84,10 @@ Rules:
 
 - Single activity, Compose, Material 3. `SetlistTheme` follows system light/dark and uses dynamic color on Android 12+, with a fixed fallback palette.
 - `SetlistRoot` owns one `NavHost`. The four tabs (`home`, `history`, `progress`, `settings`) show the bottom bar. Any other route is full-screen above the tabs; `workout` is the active workout. While a workout is active and a tab is showing, a bar above the bottom navigation shows its name and timer.
-- Full-screen routes: `workout`, `exercises/pick` (adds to the active workout), `routines/edit/{id}` (id -1 = new) and `routines/pick` (hands the picked exercise back through the editor entry's saved state). `openWorkout()` returns to an existing workout entry instead of stacking a second one.
+- Full-screen routes: `workout`, `exercises/pick` (adds to the active workout), `routines/edit/{id}` (id -1 = new), `routines/pick` (hands the picked exercise back through the editor entry's saved state), `history/{workoutId}` (a past workout's detail, edited in place) and `progress/exercise/{exerciseId}` (one exercise's graph). `openWorkout()` returns to an existing workout entry instead of stacking a second one.
+- A past workout's detail (`ui/history`) uses the same write path as the workout screen: versioned snapshots, `SetFieldInput`, every edit posted to the write queue. It has its own rows; it does not share composables with `ui/workout`.
+- Charts (`ui/progress/ProgressCharts.kt`) are drawn with Compose `Canvas` (decision 0009); series are computed in the view models off the main thread.
+- Settings (`ui/settings`) stores each change at once. Export and import go through the system file picker; `exportTo` and `importFrom` in the view model do the file work on the app scope, and the import itself runs in `writes.run { }` after checking that no workout is in progress.
 - View models are created with `appViewModel { SomeViewModel(it.workouts, it.writes) }` and expose `StateFlow`s.
 - Timers are computed from stored timestamps (`rememberElapsedSeconds`), so they are right after a restart.
 - A notification opens a screen by starting `MainActivity` with the extra `MainActivity.EXTRA_OPEN` (`OPEN_WORKOUT` or `OPEN_HOME`); `SetlistRoot` navigates there once.
@@ -109,3 +112,7 @@ Declared in the manifest: `POST_NOTIFICATIONS` (asked once, at the first workout
 | UI flows | `app/src/androidTest/.../ui` | Headless emulator, real database, reset by `TestSupport.resetApp()` |
 
 `AppInstallTest` checks that the installed app does not request `INTERNET` and that the database syncs every commit. Emulator setup is in decision 0004. Every emulator test has a two-minute timeout. `LargeDataset.generate` seeds 500 workouts and 20,000 sets for performance tests.
+
+## Release
+
+`scripts/release.sh` builds the signed APK from a clean `main` (decision 0011). The signing key lives in `~/setlist-release/`, outside the repo; its public fingerprint is pinned in `scripts/release-cert.sha256`. `scripts/check-manifest.sh` (part of `scripts/check.sh`) fails if a merged manifest asks for `INTERNET`. `scripts/verify-upgrade.py` installs one release build over another on the lead emulator and checks the data is intact. `scripts/make-large-backup.py` produces a 500-workout backup for performance checks.
