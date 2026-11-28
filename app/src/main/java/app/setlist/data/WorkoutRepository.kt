@@ -39,11 +39,20 @@ class WorkoutRepository(
 
     /** A workout with its exercises and sets; emits null once it is deleted. */
     fun observeWorkout(workoutId: Long): Flow<WorkoutDetail?> =
-        dao.observeWorkout(workoutId).map { it?.toModel() }.distinctUntilChanged()
+        workoutTablesChanged.map { loadWorkout(workoutId) }.distinctUntilChanged()
 
     /** The same content as [observeWorkout], read once. */
     suspend fun getWorkout(workoutId: Long): WorkoutDetail? =
-        dao.getWorkoutWithExercises(workoutId)?.toModel()
+        loadWorkout(workoutId)
+
+    /** The one loader behind [observeWorkout] and [getWorkout]; fills placeholders for an active workout. */
+    private suspend fun loadWorkout(workoutId: Long): WorkoutDetail? = db.withTransaction {
+        val row = dao.getWorkoutWithExercises(workoutId) ?: return@withTransaction null
+        if (row.workout.finishedAt != null) return@withTransaction row.toModel()
+        val placeholders = row.exercises.map { it.workoutExercise.exerciseId }.distinct()
+            .associateWith { dao.getPreviousSets(it, workoutId).map { s -> s.values() } }
+        row.toModel(placeholders)
+    }
 
     /**
      * Emits once at start and again whenever any table a workout's detail is built
@@ -120,9 +129,81 @@ class WorkoutRepository(
         }
     }
 
-    /** Ticks or unticks a set. */
-    suspend fun setDone(setId: Long, done: Boolean) =
-        dao.setDone(setId, done, if (done) clock.nowMillis() else null)
+    /**
+     * Ticks or unticks a set. Ticking fills every empty field among the exercise's
+     * current columns from the placeholder, then marks the row done. If every column
+     * field is still empty afterwards, nothing changes and false is returned.
+     * Unticking keeps the values.
+     */
+    suspend fun setDone(setId: Long, done: Boolean): Boolean = db.withTransaction {
+        if (!done) {
+            dao.setDone(setId, false, null)
+            return@withTransaction true
+        }
+        val set = dao.getSet(setId) ?: return@withTransaction false
+        val card = dao.getWorkoutExercise(set.workoutExerciseId) ?: return@withTransaction false
+        val columns = dao.getColumns(card.exerciseId).map { it.field }
+        val ordinal = dao.getSetsOfCard(card.id).indexOfFirst { it.id == setId }
+        val placeholder = dao.getPreviousSets(card.exerciseId, card.workoutId)
+            .getOrNull(ordinal)?.values()
+        var filled = set
+        for (field in columns) {
+            if (filled.values()[field] == null) {
+                filled = filled.withField(field, placeholder?.get(field))
+            }
+        }
+        if (columns.all { filled.values()[it] == null }) return@withTransaction false
+        dao.updateSet(filled.copy(done = true, completedAt = clock.nowMillis()))
+        true
+    }
+
+    private fun SetEntity.withField(field: FieldType, value: Double?): SetEntity = when (field) {
+        FieldType.WEIGHT -> copy(weightKg = value)
+        FieldType.REPS -> copy(reps = value?.toInt())
+        FieldType.DISTANCE -> copy(distanceM = value)
+        FieldType.DURATION -> copy(durationS = value)
+        FieldType.SPEED, FieldType.PACE -> copy(speedMps = value)
+        FieldType.INCLINE -> copy(inclinePct = value)
+        FieldType.RPE -> copy(rpe = value)
+    }
+
+    suspend fun setWorkoutNote(workoutId: Long, note: String) = dao.setWorkoutNote(workoutId, note)
+
+    suspend fun setExerciseNote(workoutExerciseId: Long, note: String) =
+        dao.setExerciseNote(workoutExerciseId, note)
+
+    /** Deletes the card and its sets; remaining cards get positions 0..n-1. */
+    suspend fun removeExercise(workoutExerciseId: Long) = db.withTransaction {
+        val card = dao.getWorkoutExercise(workoutExerciseId) ?: return@withTransaction
+        dao.deleteWorkoutExercise(workoutExerciseId)
+        renumberCards(card.workoutId)
+    }
+
+    /**
+     * Moves the card at fromIndex to toIndex (indices into the position-ordered list);
+     * positions become 0..n-1. Out-of-range indices do nothing.
+     */
+    suspend fun moveExercise(workoutId: Long, fromIndex: Int, toIndex: Int) = db.withTransaction {
+        val cards = dao.getWorkoutExercises(workoutId).toMutableList()
+        if (fromIndex !in cards.indices || toIndex !in cards.indices) return@withTransaction
+        cards.add(toIndex, cards.removeAt(fromIndex))
+        cards.forEachIndexed { i, c -> if (c.position != i) dao.setExercisePosition(c.id, i) }
+    }
+
+    /** Deletes the row; remaining rows of that card get positions 0..n-1. */
+    suspend fun deleteSet(setId: Long) = db.withTransaction {
+        val set = dao.getSet(setId) ?: return@withTransaction
+        dao.deleteSet(setId)
+        dao.getSetsOfCard(set.workoutExerciseId).forEachIndexed { i, s ->
+            if (s.position != i) dao.setSetPosition(s.id, i)
+        }
+    }
+
+    private suspend fun renumberCards(workoutId: Long) {
+        dao.getWorkoutExercises(workoutId).forEachIndexed { i, c ->
+            if (c.position != i) dao.setExercisePosition(c.id, i)
+        }
+    }
 
     /** How many unticked rows finishing would discard. */
     suspend fun countOpenSets(workoutId: Long): Int = dao.countOpenSets(workoutId)

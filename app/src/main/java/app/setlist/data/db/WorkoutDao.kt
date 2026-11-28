@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -131,4 +132,61 @@ interface WorkoutDao {
         """,
     )
     suspend fun deleteOpenSets(workoutId: Long)
+
+    // Editing a workout in progress
+
+    @Query("UPDATE workouts SET note = :note WHERE id = :id")
+    suspend fun setWorkoutNote(id: Long, note: String)
+
+    @Query("UPDATE workout_exercises SET note = :note WHERE id = :id")
+    suspend fun setExerciseNote(id: Long, note: String)
+
+    @Query("SELECT * FROM workout_exercises WHERE id = :id")
+    suspend fun getWorkoutExercise(id: Long): WorkoutExerciseEntity?
+
+    @Query("SELECT * FROM workout_exercises WHERE workoutId = :workoutId ORDER BY position, id")
+    suspend fun getWorkoutExercises(workoutId: Long): List<WorkoutExerciseEntity>
+
+    @Query("DELETE FROM workout_exercises WHERE id = :id")
+    suspend fun deleteWorkoutExercise(id: Long)
+
+    @Query("UPDATE workout_exercises SET position = :position WHERE id = :id")
+    suspend fun setExercisePosition(id: Long, position: Int)
+
+    @Query("SELECT * FROM sets WHERE workoutExerciseId = :workoutExerciseId ORDER BY position, id")
+    suspend fun getSetsOfCard(workoutExerciseId: Long): List<SetEntity>
+
+    @Query("DELETE FROM sets WHERE id = :id")
+    suspend fun deleteSet(id: Long)
+
+    @Query("UPDATE sets SET position = :position WHERE id = :id")
+    suspend fun setSetPosition(id: Long, position: Int)
+
+    @Update
+    suspend fun updateSet(set: SetEntity)
+
+    @Query("SELECT * FROM exercise_columns WHERE exerciseId = :exerciseId ORDER BY position")
+    suspend fun getColumns(exerciseId: Long): List<ExerciseColumnEntity>
+
+    /**
+     * The sets, in position order, of the exercise's card in the most recent finished
+     * workout other than [excludeWorkoutId] that contains it (lowest position when it
+     * has several cards there). Empty when there is none.
+     */
+    @Query(
+        """
+        SELECT * FROM sets
+        WHERE workoutExerciseId = (
+            SELECT we.id FROM workout_exercises we
+            JOIN workouts w ON w.id = we.workoutId
+            WHERE we.exerciseId = :exerciseId
+              AND w.finishedAt IS NOT NULL
+              AND w.id != :excludeWorkoutId
+            ORDER BY w.startedAt DESC, w.id DESC, we.position ASC, we.id ASC
+            LIMIT 1
+        )
+        ORDER BY position, id
+        """,
+    )
+    suspend fun getPreviousSets(exerciseId: Long, excludeWorkoutId: Long): List<SetEntity>
 }
