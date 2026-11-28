@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -214,11 +215,14 @@ class WorkoutSummaryTest {
             compose.onNodeWithTag(TestTags.SUMMARY_DONE).performClick()
             waitHome()
             compose.waitUntilGone(hasTestTag(TestTags.SUMMARY_SCREEN))
+            // Back from Home leaves the app. Nothing is asked of Compose after the activity
+            // has finished: the scenario's state is the only thing checked.
             pressBack(scenario)
-            // Back from Home leaves the app; neither the summary nor the workout comes back.
-            compose.waitUntil(10_000) { scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
-            assertTrue(!exists(TestTags.SUMMARY_SCREEN))
-            assertTrue(!exists(TestTags.WORKOUT_SCREEN))
+            val deadline = System.currentTimeMillis() + 10_000
+            while (scenario.state != Lifecycle.State.DESTROYED && System.currentTimeMillis() < deadline) {
+                Thread.sleep(100)
+            }
+            assertEquals(Lifecycle.State.DESTROYED, scenario.state)
         }
     }
 
@@ -249,7 +253,9 @@ class WorkoutSummaryTest {
     @Test
     fun reopeningTheAppDoesNotShowTheSummaryAgain() {
         lifting()
-        launch { finishThroughUi() }
+        val first = ActivityScenario.launch(MainActivity::class.java)
+        finishThroughUi()
+        first.close()
         launch {
             waitHome()
             assertTrue(!exists(TestTags.SUMMARY_SCREEN))
