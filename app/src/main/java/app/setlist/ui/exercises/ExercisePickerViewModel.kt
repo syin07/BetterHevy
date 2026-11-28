@@ -7,6 +7,7 @@ import app.setlist.core.Category
 import app.setlist.core.FieldType
 import app.setlist.data.ExerciseRepository
 import app.setlist.data.filteredBy
+import app.setlist.data.model.Exercise
 import app.setlist.data.model.ExerciseListItem
 import app.setlist.data.model.NameResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -80,12 +81,17 @@ class ExercisePickerViewModel(
         )
     }
 
-    /** Renames and recategorizes; [onResult] gets the refusal, or null when saved. */
-    fun edit(id: Long, name: String, category: Category, onResult: (NameError?) -> Unit) {
+    /**
+     * Renames and recategorizes, writing only what changed; [onResult] gets the refusal,
+     * or null when saved.
+     */
+    fun edit(current: Exercise, name: String, category: Category, onResult: (NameError?) -> Unit) {
         writes.post(
             write = {
-                val result = exercises.rename(id, name)
-                if (result == NameResult.Ok) exercises.setCategory(id, category)
+                val result = if (name.trim() != current.name) exercises.rename(current.id, name) else NameResult.Ok
+                if (result == NameResult.Ok && category != current.category) {
+                    exercises.setCategory(current.id, category)
+                }
                 result
             },
             then = {
@@ -104,7 +110,8 @@ class ExercisePickerViewModel(
         writes.post { exercises.setArchived(id, archived) }
     }
 
-    fun delete(id: Long) {
-        writes.post { exercises.delete(id) }
+    /** [onResult] gets false, on the main thread, when the database refused (it has history). */
+    fun delete(id: Long, onResult: (Boolean) -> Unit) {
+        writes.post(write = { exercises.delete(id) }, then = onResult)
     }
 }

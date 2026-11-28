@@ -20,7 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -100,7 +102,10 @@ fun NavHostController.navigateToTab(route: String) {
 }
 
 fun NavHostController.openWorkout() {
-    navigate(Routes.WORKOUT) { launchSingleTop = true }
+    // Return to the workout if it is already open (for example under the exercise picker).
+    if (!popBackStack(Routes.WORKOUT, inclusive = false)) {
+        navigate(Routes.WORKOUT) { launchSingleTop = true }
+    }
 }
 
 /**
@@ -126,6 +131,16 @@ fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = 
     }
     val backStackEntry by nav.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    // The picker closes if the workout ends underneath it. Only after the workout has
+    // been seen, since the first value of the flow is a placeholder null.
+    var sawActive by remember { mutableStateOf(false) }
+    LaunchedEffect(activeWorkout, currentRoute) {
+        if (activeWorkout != null) {
+            sawActive = true
+        } else if (sawActive && currentRoute == Routes.PICK_EXERCISE) {
+            nav.popBackStack(Routes.PICK_EXERCISE, inclusive = true)
+        }
+    }
     val onTab = currentRoute == null || Tabs.any { it.route == currentRoute }
 
     // A write that failed must never be silent (PRD 2.3).

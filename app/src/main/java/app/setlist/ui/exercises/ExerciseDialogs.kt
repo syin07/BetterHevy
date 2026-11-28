@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,6 +31,11 @@ import app.setlist.core.BuiltInExercises
 import app.setlist.core.Category
 import app.setlist.core.FieldType
 import app.setlist.ui.common.TestTags
+
+private val ColumnsSaver = listSaver<List<FieldType>, String>(
+    save = { list -> list.map { it.name } },
+    restore = { names -> names.map { FieldType.valueOf(it) } },
+)
 
 private data class Preset(val label: String, val columns: List<FieldType>)
 
@@ -59,7 +65,7 @@ fun ExerciseFormDialog(
 ) {
     var name by rememberSaveable { mutableStateOf(initialName) }
     var category by rememberSaveable { mutableStateOf(initialCategory) }
-    var columns by remember { mutableStateOf(BuiltInExercises.STRENGTH) }
+    var columns by rememberSaveable(stateSaver = ColumnsSaver) { mutableStateOf(BuiltInExercises.STRENGTH) }
     var error by remember { mutableStateOf<NameError?>(null) }
 
     AlertDialog(
@@ -123,11 +129,18 @@ fun ExerciseFormDialog(
 }
 
 @Composable
-fun DeleteExerciseDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun DeleteExerciseDialog(name: String, error: String?, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Delete exercise?") },
-        text = { Text("Delete $name? This cannot be undone.") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Delete $name? This cannot be undone.")
+                if (error != null) {
+                    Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag(TestTags.DELETE_ERROR))
+                }
+            }
+        },
         confirmButton = {
             TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.CONFIRM)) {
                 Text("Delete")

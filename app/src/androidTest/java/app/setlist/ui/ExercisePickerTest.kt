@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -264,6 +266,7 @@ class ExercisePickerTest {
             // An archived exercise cannot be picked.
             item("Zzz Arch").performClick()
             compose.onNodeWithTag(TestTags.PICKER_SCREEN).assertIsDisplayed()
+            assertEquals(0, activeCardCount())
 
             openMenu("Zzz Arch")
             compose.onNodeWithText("Unarchive").performClick()
@@ -309,5 +312,43 @@ class ExercisePickerTest {
             compose.onNodeWithTag(TestTags.MENU_DELETE).assertDoesNotExist()
         }
         runBlocking { assertNotNull(container.exercises.findByName("Zzz Used")) }
+    }
+
+    private fun activeCardCount(): Int = runBlocking {
+        container.writes.drain()
+        val id = container.workouts.getActiveWorkout()!!.id
+        container.workouts.getWorkout(id)!!.exercises.size
+    }
+
+    @Test
+    fun aDoubleTapOnARowAddsTheExerciseOnce() {
+        launchPicker {
+            compose.waitForTag(TestTags.pickerItem("Bench Press"))
+            item("Bench Press").performTouchInput {
+                click()
+                click()
+            }
+            compose.waitForTag(TestTags.setField(0, 0, "WEIGHT"))
+            assertEquals(1, activeCardCount())
+        }
+    }
+
+    @Test
+    fun aNotificationTapWithThePickerOpenShowsTheWorkoutAndBackGoesHome() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openPicker()
+            scenario.onActivity { activity ->
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(
+                    activity,
+                    android.content.Intent(activity.intent)
+                        .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_WORKOUT),
+                )
+            }
+            compose.waitForTag(TestTags.WORKOUT_SCREEN)
+            compose.waitUntilGone(hasTestTag(TestTags.PICKER_SCREEN))
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForTag(TestTags.START_WORKOUT)
+            compose.onNodeWithTag(TestTags.PICKER_SCREEN).assertDoesNotExist()
+        }
     }
 }

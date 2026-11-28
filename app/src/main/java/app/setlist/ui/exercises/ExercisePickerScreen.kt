@@ -28,7 +28,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,10 +51,20 @@ import app.setlist.data.model.ExerciseListItem
 import app.setlist.ui.common.TestTags
 import app.setlist.ui.common.appViewModel
 
-private sealed interface PickerDialog {
-    data class Create(val category: Category) : PickerDialog
-    data class Edit(val item: ExerciseListItem) : PickerDialog
-    data class Delete(val item: ExerciseListItem) : PickerDialog
+/** Which dialog is open; kept in saveable state as plain strings and a number. */
+private const val DIALOG_NONE = ""
+private const val DIALOG_CREATE = "create"
+private const val DIALOG_EDIT = "edit"
+private const val DIALOG_DELETE = "delete"
+
+/** Lets the first call through and drops the rest, for as long as the screen is shown. */
+private class OnlyOnce {
+    private var used = false
+    fun run(block: () -> Unit) {
+        if (used) return
+        used = true
+        block()
+    }
 }
 
 /**
@@ -65,10 +79,31 @@ private sealed interface PickerDialog {
 fun ExercisePickerScreen(onPicked: (exerciseId: Long) -> Unit, onClose: () -> Unit) {
     val vm = appViewModel { ExercisePickerViewModel(it.exercises, it.writes) }
     val list by vm.list.collectAsStateWithLifecycle()
-    val query by vm.query.collectAsStateWithLifecycle()
-    val category by vm.category.collectAsStateWithLifecycle()
-    val showArchived by vm.showArchived.collectAsStateWithLifecycle()
-    var dialog by remember { mutableStateOf<PickerDialog?>(null) }
+    // Search, filter and dialogs survive recreation and process death.
+    var query by rememberSaveable { mutableStateOf("") }
+    var categoryName by rememberSaveable { mutableStateOf<String?>(null) }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
+    val category = categoryName?.let { Category.valueOf(it) }
+    LaunchedEffect(Unit) {
+        vm.setQuery(query)
+        vm.setCategory(category)
+        vm.setShowArchived(showArchived)
+    }
+    var dialogKind by rememberSaveable { mutableStateOf(DIALOG_NONE) }
+    var dialogId by rememberSaveable { mutableLongStateOf(0L) }
+    var createCategory by rememberSaveable { mutableStateOf(Category.OTHER.name) }
+    var deleteError by remember { mutableStateOf(false) }
+    fun closeDialog() {
+        dialogKind = DIALOG_NONE
+        deleteError = false
+    }
+
+    // At most one pick or close per time the picker is shown: the leaving screen still
+    // takes taps during its exit transition.
+    val once = remember { OnlyOnce() }
+    val pick: (Long) -> Unit = { id -> once.run { onPicked(id) } }
+    val close: () -> Unit = { once.run(onClose) }
+    BackHandler(onBack = close)
 
     Scaffold(
         modifier = Modifier.testTag(TestTags.PICKER_SCREEN),
@@ -76,7 +111,7 @@ fun ExercisePickerScreen(onPicked: (exerciseId: Long) -> Unit, onClose: () -> Un
             TopAppBar(
                 title = { Text("Add exercise") },
                 navigationIcon = {
-                    IconButton(onClick = onClose, modifier = Modifier.testTag(TestTags.PICKER_BACK)) {
+                    IconButton(onClick = close, modifier = Modifier.testTag(TestTags.PICKER_BACK)) {
                         Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
                     }
                 },
@@ -86,13 +121,19 @@ fun ExercisePickerScreen(onPicked: (exerciseId: Long) -> Unit, onClose: () -> Un
         Column(Modifier.padding(padding).fillMaxSize()) {
             OutlinedTextField(
                 value = query,
-                onValueChange = vm::setQuery,
+                onValueChange = {
+                    query = it
+                    vm.setQuery(it)
+                },
                 singleLine = true,
                 label = { Text("Search exercises") },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { vm.setQuery("") }) {
+                        IconButton(onClick = {
+                            query = ""
+                            vm.setQuery("")
+                        }) {
                             Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear search")
                         }
                     }
@@ -110,7 +151,10 @@ fun ExercisePickerScreen(onPicked: (exerciseId: Long) -> Unit, onClose: () -> Un
                 item(key = "all") {
                     FilterChip(
                         selected = category == null,
-                        onClick = { vm.setCategory(null) },
+                        onClick = {
+                            categoryName = null
+                            vm.setCategory(null)
+                        },
                         label = { Text("All") },
                         modifier = Modifier.testTag(TestTags.pickerChip("ALL")),
                     )
@@ -118,7 +162,10 @@ fun ExercisePickerScreen(onPicked: (exerciseId: Long) -> Unit, onClose: () -> Un
                 items(Category.entries, key = { it.name }) { c ->
                     FilterChip(
                         selected = category == c,
-                        onClick = { vm.setCategory(c) },
+                        onClick = {
+                            categoryName = c.name
+                            vm.setCategory(c)
+                        },
                         label = { Text(c.label) },
                         modifier = Modifier.testTag(TestTags.pickerChip(c.name)),
                     )
@@ -132,7 +179,10 @@ fun ExercisePickerScreen(onPicked: (exerciseId: Long) -> Unit, onClose: () -> Un
                 ) {
                     item(key = "new") {
                         Button(
-                            onClick = { dialog = PickerDialog.Create(category ?: Category.OTHER) },
+                            onClick = {
+                                createCategory = (category ?: Category.OTHER).name
+                                dialogKind = DIALOG_CREATE
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -151,7 +201,10 @@ fun ExercisePickerScreen(onPicked: (exerciseId: Long) -> Unit, onClose: () -> Un
                                 .toggleable(
                                     value = showArchived,
                                     role = Role.Checkbox,
-                                    onValueChange = vm::setShowArchived,
+                                    onValueChange = {
+                                        showArchived = it
+                                        vm.setShowArchived(it)
+                                    },
                                 )
                                 .padding(horizontal = 16.dp)
                                 .testTag(TestTags.PICKER_SHOW_ARCHIVED),
@@ -174,10 +227,17 @@ fun ExercisePickerScreen(onPicked: (exerciseId: Long) -> Unit, onClose: () -> Un
                     items(l.items, key = { it.exercise.id }) { item ->
                         ExerciseRow(
                             item = item,
-                            onPick = { onPicked(item.exercise.id) },
-                            onEdit = { dialog = PickerDialog.Edit(item) },
+                            onPick = { pick(item.exercise.id) },
+                            onEdit = {
+                                dialogId = item.exercise.id
+                                dialogKind = DIALOG_EDIT
+                            },
                             onArchive = { vm.setArchived(item.exercise.id, !item.exercise.archived) },
-                            onDelete = { dialog = PickerDialog.Delete(item) },
+                            onDelete = {
+                                dialogId = item.exercise.id
+                                deleteError = false
+                                dialogKind = DIALOG_DELETE
+                            },
                         )
                     }
                 }
@@ -185,46 +245,49 @@ fun ExercisePickerScreen(onPicked: (exerciseId: Long) -> Unit, onClose: () -> Un
         }
     }
 
-    when (val d = dialog) {
-        null -> Unit
-        is PickerDialog.Create -> ExerciseFormDialog(
+    val items = (list as? PickerList.Items)?.items.orEmpty()
+    val target = items.firstOrNull { it.exercise.id == dialogId }
+    when (dialogKind) {
+        DIALOG_CREATE -> ExerciseFormDialog(
             title = "New exercise",
             confirmLabel = "Create",
             initialName = "",
-            initialCategory = d.category,
+            initialCategory = Category.valueOf(createCategory),
             showColumns = true,
-            onDismiss = { dialog = null },
+            onDismiss = ::closeDialog,
             onSubmit = { name, cat, columns, onError ->
                 vm.create(name, cat, columns) { id, error ->
                     if (id != null) {
-                        dialog = null
-                        onPicked(id)
+                        closeDialog()
+                        pick(id)
                     } else if (error != null) {
                         onError(error)
                     }
                 }
             },
         )
-        is PickerDialog.Edit -> ExerciseFormDialog(
+        DIALOG_EDIT -> if (target != null) ExerciseFormDialog(
             title = "Edit exercise",
             confirmLabel = "Save",
-            initialName = d.item.exercise.name,
-            initialCategory = d.item.exercise.category,
+            initialName = target.exercise.name,
+            initialCategory = target.exercise.category,
             showColumns = false,
-            onDismiss = { dialog = null },
+            onDismiss = ::closeDialog,
             onSubmit = { name, cat, _, onError ->
-                vm.edit(d.item.exercise.id, name, cat) { error ->
-                    if (error == null) dialog = null else onError(error)
+                vm.edit(target.exercise, name, cat) { error ->
+                    if (error == null) closeDialog() else onError(error)
                 }
             },
         )
-        is PickerDialog.Delete -> DeleteExerciseDialog(
-            name = d.item.exercise.name,
+        DIALOG_DELETE -> if (target != null) DeleteExerciseDialog(
+            name = target.exercise.name,
+            error = if (deleteError) "This exercise has history. Archive it instead." else null,
             onConfirm = {
-                vm.delete(d.item.exercise.id)
-                dialog = null
+                vm.delete(target.exercise.id) { deleted ->
+                    if (deleted) closeDialog() else deleteError = true
+                }
             },
-            onDismiss = { dialog = null },
+            onDismiss = ::closeDialog,
         )
     }
 }

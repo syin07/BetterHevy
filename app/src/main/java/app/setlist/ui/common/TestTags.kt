@@ -38,6 +38,7 @@ object TestTags {
     const val PICKER_NEW = "picker_new"
     const val PICKER_SHOW_ARCHIVED = "picker_show_archived"
     const val PICKER_EMPTY = "picker_empty"
+    const val DELETE_ERROR = "picker_delete_error"
     const val MENU_EDIT = "picker_action_edit"
     const val MENU_ARCHIVE = "picker_action_archive"
     const val MENU_DELETE = "picker_action_delete"
