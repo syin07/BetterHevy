@@ -115,4 +115,22 @@ object TestTags {
     fun editorUp(index: Int) = "routine_editor_up_$index"
     fun editorDown(index: Int) = "routine_editor_down_$index"
     fun editorRemove(index: Int) = "routine_editor_remove_$index"
+
+    // Editing the active workout (SAN-185).
+    const val WORKOUT_TITLE = "workout_title"
+    const val WORKOUT_OVERFLOW = "workout_overflow"
+    const val MENU_DISCARD_WORKOUT = "menu_discard_workout"
+    const val FINISH_DISCARD = "finish_discard"
+    const val RENAME_FIELD = "rename_field"
+    const val MENU_MOVE_UP = "menu_move_up"
+    const val MENU_MOVE_DOWN = "menu_move_down"
+    const val MENU_REMOVE_EXERCISE = "menu_remove_exercise"
+
+    fun exerciseTitle(exerciseIndex: Int) = "exercise_title_$exerciseIndex"
+
+    fun exerciseMenu(exerciseIndex: Int) = "exercise_menu_$exerciseIndex"
+
+    fun dragHandle(exerciseIndex: Int) = "drag_handle_$exerciseIndex"
+
+    fun setRow(exerciseIndex: Int, setIndex: Int) = "set_row_${exerciseIndex}_$setIndex"
 }

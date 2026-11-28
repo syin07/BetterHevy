@@ -102,6 +102,34 @@ class ActiveWorkoutViewModel(
         _finishPrompt.value = null
     }
 
+    /** Moves a card; returns the write's sequence number so the screen can hold its local order. */
+    fun moveExercise(from: Int, to: Int): Long {
+        val workoutId = activeWorkoutId() ?: return -1L
+        return writes.post { workouts.moveExercise(workoutId, from, to) }
+    }
+
+    fun removeExercise(workoutExerciseId: Long) {
+        writes.post { workouts.removeExercise(workoutExerciseId) }
+    }
+
+    fun deleteSet(setId: Long) {
+        writes.post { workouts.deleteSet(setId) }
+    }
+
+    fun renameWorkout(name: String) {
+        val workoutId = activeWorkoutId() ?: return
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        writes.post { workouts.renameWorkout(workoutId, trimmed) }
+    }
+
+    /** Deletes the workout with everything in it; the screen closes when the state becomes None. */
+    fun discardWorkout() {
+        val workoutId = activeWorkoutId() ?: return
+        _finishPrompt.value = null
+        writes.post { workouts.deleteWorkout(workoutId) }
+    }
+
     /**
      * Finishes the workout through the write queue, so it runs after every pending
      * edit and is not cut short if this screen goes away first. [onFinished] is
