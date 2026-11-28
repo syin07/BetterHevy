@@ -3,7 +3,10 @@ package app.setlist.ui
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -38,12 +41,15 @@ class CelebrationsUiTest {
 
     private val container get() = TestSupport.app.container
 
+    private var oldScale: String = "null"
+
     private val confettiCount = AtomicInteger()
     private val hapticCount = AtomicInteger()
 
     @Before
     fun setUp() {
         TestSupport.resetApp()
+        oldScale = shellOutput("settings get global animator_duration_scale").trim()
         shell("settings put global animator_duration_scale 1")
         Celebrations.testSink = object : CelebrationSink {
             override fun onConfetti(setId: Long) {
@@ -58,12 +64,31 @@ class CelebrationsUiTest {
 
     @After
     fun tearDown() {
+        if (oldScale == "null" || oldScale.isEmpty()) {
+            shell("settings delete global animator_duration_scale")
+        } else {
+            shell("settings put global animator_duration_scale $oldScale")
+        }
         Celebrations.testSink = null
     }
 
     private fun shell(command: String) {
+        shellOutput(command)
+    }
+
+    private fun shellOutput(command: String): String {
         val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
-        ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+        return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { String(it.readBytes()) }
+    }
+
+    /** Frames the Compose clock by hand until [condition] holds. */
+    private fun advanceUntil(what: String, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!condition()) {
+            assertTrue("timed out: $what", System.currentTimeMillis() < deadline)
+            compose.mainClock.advanceTimeByFrame()
+            Thread.sleep(20)
+        }
     }
 
     private fun benchId(): Long = runBlocking { container.exercises.findByName("Bench Press")!!.id }
@@ -275,6 +300,80 @@ class CelebrationsUiTest {
             waitConfetti(2)
             compose.waitForTag(badge(1))
             assertEquals(2, hapticCount.get())
+        }
+    }
+
+    @Test
+    fun withAnimationsOffThereIsAHapticButNoConfetti() {
+        seedEarlier(60.0, 5.0)
+        seedActive(70.0)
+        shell("settings put global animator_duration_scale 0")
+        launch {
+            tick(0)
+            compose.waitUntil(10_000) { hapticCount.get() >= 1 }
+            compose.waitForTag(badge(0))
+            settle()
+            assertEquals(1, hapticCount.get())
+            assertEquals(0, confettiCount.get())
+            assertTrue(!exists(TestTags.confetti(0, 0)))
+        }
+    }
+
+    @Test
+    fun theOverlayDoesNotEatTouches() {
+        seedEarlier(60.0, 5.0)
+        seedActive(70.0)
+        launch {
+            compose.mainClock.autoAdvance = false
+            tick(0)
+            advanceUntil("confetti") { exists(TestTags.confetti(0, 0)) }
+            // Unticking row 0's own checkbox while its burst plays.
+            tick(0)
+            advanceUntil("row unticked") {
+                runCatching { compose.onNodeWithTag(TestTags.setDone(0, 0)).assertIsOff() }.isSuccess
+            }
+            compose.mainClock.autoAdvance = true
+            compose.waitUntilGone(hasTestTag(badge(0)))
+        }
+    }
+
+    @Test
+    fun aFastDoubleTapCelebratesOnce() {
+        seedEarlier(60.0, 5.0)
+        seedActive(70.0)
+        launch {
+            compose.mainClock.autoAdvance = false
+            // Both taps land before the screen has seen the first one.
+            tick(0)
+            tick(0)
+            compose.mainClock.autoAdvance = true
+            waitConfetti(1)
+            compose.waitForTag(badge(0))
+            settle()
+            assertEquals(1, confettiCount.get())
+            assertEquals(1, hapticCount.get())
+        }
+    }
+
+    @Test
+    fun aSwipeDeletedRowLeavesNoBurstBehind() {
+        seedEarlier(60.0, 5.0)
+        seedActive(70.0, 80.0)
+        launch {
+            compose.mainClock.autoAdvance = false
+            tick(0)
+            advanceUntil("confetti") { exists(TestTags.confetti(0, 0)) }
+            compose.onNodeWithTag(TestTags.setRow(0, 0)).performTouchInput { swipeLeft() }
+            advanceUntil("row deleted") { !exists(TestTags.setRow(0, 1)) }
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            assertTrue(!exists(TestTags.confetti(0, 0)))
+            compose.onNodeWithTag(TestTags.addSet(0)).performClick()
+            compose.waitForTag(TestTags.setRow(0, 1))
+            settle()
+            assertTrue(!exists(TestTags.confetti(0, 0)))
+            assertTrue(!exists(TestTags.confetti(0, 1)))
+            assertEquals(1, confettiCount.get())
         }
     }
 }

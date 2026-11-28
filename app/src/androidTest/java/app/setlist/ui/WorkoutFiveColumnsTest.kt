@@ -58,7 +58,7 @@ class WorkoutFiveColumnsTest {
         FieldType.RPE to "9.5",
     )
 
-    private fun detailWith(columns: List<FieldType>) = WorkoutDetail(
+    private fun detailWith(columns: List<FieldType>, withBadge: Boolean = false) = WorkoutDetail(
         workout = Workout(1, "Treadmill", System.currentTimeMillis(), null, "", null),
         exercises = listOf(
             WorkoutExercise(
@@ -72,7 +72,7 @@ class WorkoutFiveColumnsTest {
                     WorkoutSet(
                         id = 1,
                         position = 0,
-                        done = false,
+                        done = withBadge,
                         values = SetValues(
                             distanceM = 12_340.0,
                             durationS = 5_025.0,
@@ -81,7 +81,7 @@ class WorkoutFiveColumnsTest {
                             rpe = 9.5,
                         ),
                         autoMask = 0,
-                        prType = null,
+                        prType = if (withBadge) "LONGEST_DISTANCE" else null,
                     ),
                 ),
             ),
@@ -106,9 +106,9 @@ class WorkoutFiveColumnsTest {
     }
 
     /** Renders [count] columns at [fontScale] in a fixed 411 dp wide frame; returns the value size in sp. */
-    private fun check(fontScale: Float, count: Int): Float {
+    private fun check(fontScale: Float, count: Int, withBadge: Boolean = false): Float {
         val columns = allColumns.take(count)
-        val detail = detailWith(columns)
+        val detail = detailWith(columns, withBadge)
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = fontScale)) {
@@ -179,12 +179,27 @@ class WorkoutFiveColumnsTest {
         cells.forEach { assertTrue("cell $it under 48 dp high", it.height >= min) }
         assertTrue("checkbox $done under 48 dp", done.width >= min && done.height >= min)
         (cells + headers + done).forEach { within(frame, it) }
+        if (withBadge) {
+            val badge = node(TestTags.prBadge(0, 0))
+            val layout = layoutOf(badge)
+            // Every line fits inside the badge's own bounds, wrapped or not.
+            val widest = (0 until layout.lineCount).maxOf { layout.getLineRight(it) - layout.getLineLeft(it) }
+            assertTrue("badge text wider than its box: $widest vs ${badge.boundsInRoot.width}", widest <= badge.boundsInRoot.width + 0.5f)
+            assertTrue("badge text taller than its box", layout.multiParagraph.height <= badge.boundsInRoot.height + 0.5f)
+            within(frame, badge.boundsInRoot)
+            assertTrue("badge overlaps the cells", badge.boundsInRoot.top >= cells.maxOf { it.bottom } - 0.5f)
+        }
         return valueSp
     }
 
     @Test
     fun fiveColumnsFitOneLineAtLargeFontScale() {
         assertEquals(12f, check(1.3f, 5), 0f)
+    }
+
+    @Test
+    fun fiveColumnsWithABadgeStillShowEveryValueAtLargeFontScale() {
+        assertEquals(12f, check(1.3f, 5, withBadge = true), 0f)
     }
 
     @Test

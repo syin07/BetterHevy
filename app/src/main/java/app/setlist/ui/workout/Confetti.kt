@@ -9,12 +9,16 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -86,10 +90,13 @@ private class Piece(
 @Composable
 internal fun ConfettiBurst(burst: Int, onDone: () -> Unit, modifier: Modifier = Modifier) {
     val progress = remember(burst) { Animatable(0f) }
+    val currentOnDone by rememberUpdatedState(onDone)
     LaunchedEffect(burst) {
         progress.animateTo(1f, tween(BurstMillis, easing = LinearEasing))
-        onDone()
+        currentOnDone()
     }
+    // A row that leaves composition (scrolled away, deleted) ends its burst: it never replays.
+    DisposableEffect(burst) { onDispose { currentOnDone() } }
     val pieces = remember(burst) {
         val random = Random(burst)
         List(PieceCount) {
@@ -106,7 +113,7 @@ internal fun ConfettiBurst(burst: Int, onDone: () -> Unit, modifier: Modifier = 
     val scheme = MaterialTheme.colorScheme
     val colors = listOf(scheme.primary, scheme.secondary, scheme.tertiary, scheme.error)
     val density = LocalDensity.current
-    Canvas(modifier) {
+    Canvas(modifier.clipToBounds()) {
         val t = progress.value
         val originX = size.width - with(density) { 24.dp.toPx() }
         val originY = size.height / 2
