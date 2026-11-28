@@ -6,6 +6,18 @@
         An automated check on the merged manifest enforces this.
     -->
 
+    <!-- Ongoing workout notification, rest timer and skip-day notifications (asked once, PRD 4.3). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Rest timer vibration (PRD 4.3). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Bring back the workout notification and the daily alarm after a restart (PRD 4.8). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Rest timer end and the 20:00 check must fire on time while the app is in the background. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+
     <application
         android:name=".SetlistApp"
         android:allowBackup="true"

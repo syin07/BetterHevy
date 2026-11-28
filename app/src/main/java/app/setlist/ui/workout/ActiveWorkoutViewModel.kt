@@ -13,11 +13,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 /** What the active workout screen shows. */
 sealed interface ActiveWorkoutState {
@@ -26,7 +26,11 @@ sealed interface ActiveWorkoutState {
     /** No workout is active (it was finished or discarded): the screen closes. */
     data object None : ActiveWorkoutState
 
-    data class Active(val detail: WorkoutDetail) : ActiveWorkoutState
+    /**
+     * @param version how many queued writes [detail] is known to include. Set fields
+     *   use it to ignore snapshots older than their own latest edit.
+     */
+    data class Active(val detail: WorkoutDetail, val version: Long) : ActiveWorkoutState
 }
 
 /** What the Finish button leads to. */
@@ -55,9 +59,11 @@ class ActiveWorkoutViewModel(
             if (id == null) {
                 flowOf(ActiveWorkoutState.None)
             } else {
-                workouts.observeWorkout(id).map { detail ->
-                    if (detail == null) ActiveWorkoutState.None else ActiveWorkoutState.Active(detail)
-                }
+                writes.versioned(workouts.workoutTablesChanged) { workouts.getWorkout(id) }
+                    .map { (version, detail) ->
+                        if (detail == null) ActiveWorkoutState.None else ActiveWorkoutState.Active(detail, version)
+                    }
+                    .distinctUntilChanged()
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveWorkoutState.Loading)
@@ -76,35 +82,48 @@ class ActiveWorkoutViewModel(
         }
     }
 
-    fun addSet(workoutExerciseId: Long) = writes.post { workouts.addSet(workoutExerciseId) }
+    fun addSet(workoutExerciseId: Long) {
+        writes.post { workouts.addSet(workoutExerciseId) }
+    }
 
-    fun setField(setId: Long, field: FieldType, value: Double?) =
+    /** Writes one typed value. Returns the write's sequence number (see WriteQueue). */
+    fun setField(setId: Long, field: FieldType, value: Double?): Long =
         writes.post { workouts.setField(setId, field, value) }
 
-    fun setDone(setId: Long, done: Boolean) = writes.post { workouts.setDone(setId, done) }
+    fun setDone(setId: Long, done: Boolean) {
+        writes.post { workouts.setDone(setId, done) }
+    }
 
     fun requestFinish() {
         val workoutId = activeWorkoutId() ?: return
-        viewModelScope.launch {
-            writes.drain()
-            _finishPrompt.value = if (workouts.countDoneSets(workoutId) == 0) {
-                FinishPrompt.NothingToFinish
-            } else {
-                FinishPrompt.Confirm(workouts.countOpenSets(workoutId))
-            }
-        }
+        // Counted inside the queue, so every edit made before the tap is included.
+        writes.post(
+            write = {
+                if (workouts.countDoneSets(workoutId) == 0) {
+                    FinishPrompt.NothingToFinish
+                } else {
+                    FinishPrompt.Confirm(workouts.countOpenSets(workoutId))
+                }
+            },
+            then = { _finishPrompt.value = it },
+        )
     }
 
     fun dismissFinishPrompt() {
         _finishPrompt.value = null
     }
 
+    /**
+     * Finishes the workout through the write queue, so it runs after every pending
+     * edit and is not cut short if this screen goes away first. [onFinished] is
+     * called on the main thread once the workout is finished.
+     */
     fun confirmFinish(onFinished: () -> Unit) {
         val workoutId = activeWorkoutId() ?: return
         _finishPrompt.value = null
-        viewModelScope.launch {
-            writes.drain()
-            if (workouts.finishWorkout(workoutId) is FinishResult.Finished) onFinished()
-        }
+        writes.post(
+            write = { workouts.finishWorkout(workoutId) },
+            then = { if (it is FinishResult.Finished) onFinished() },
+        )
     }
 }
