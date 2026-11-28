@@ -2,7 +2,12 @@ package app.setlist.data
 
 import app.setlist.data.db.SettingEntity
 import app.setlist.data.db.SettingsDao
+import app.setlist.core.DistanceUnit
+import app.setlist.core.UnitPrefs
+import app.setlist.core.WeightUnit
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /** Keys of the settings table. Values are strings; typed access is added per setting. */
@@ -21,6 +26,12 @@ object SettingsKeys {
 
     /** Total length in seconds of the running rest countdown, for the progress display. */
     const val REST_TOTAL_SECONDS = "rest_total_seconds"
+
+    /** Weight unit: "KG" or "LB". Absent until first launch initialises it. */
+    const val WEIGHT_UNIT = "weight_unit"
+
+    /** Distance unit: "KM" or "MI". Absent until first launch initialises it. */
+    const val DISTANCE_UNIT = "distance_unit"
 }
 
 /**
@@ -51,6 +62,35 @@ class SettingsRepository(private val dao: SettingsDao) {
         dao.get(SettingsKeys.NOTIFICATION_PERMISSION_ASKED) != null
 
     suspend fun setNotificationPermissionAsked() = put(SettingsKeys.NOTIFICATION_PERMISSION_ASKED, "1")
+
+    // Units (PRD 4.9). Stored as the enum constant names.
+
+    val unitPrefs: Flow<UnitPrefs> = combine(
+        dao.observe(SettingsKeys.WEIGHT_UNIT),
+        dao.observe(SettingsKeys.DISTANCE_UNIT),
+    ) { w, d -> parseUnits(w, d) }.distinctUntilChanged()
+
+    suspend fun unitPrefs(): UnitPrefs =
+        parseUnits(dao.get(SettingsKeys.WEIGHT_UNIT), dao.get(SettingsKeys.DISTANCE_UNIT))
+
+    suspend fun setWeightUnit(unit: WeightUnit) = put(SettingsKeys.WEIGHT_UNIT, unit.name)
+
+    suspend fun setDistanceUnit(unit: DistanceUnit) = put(SettingsKeys.DISTANCE_UNIT, unit.name)
+
+    /**
+     * First launch: stores each unit that has never been chosen, following the phone's
+     * country (imperial for US, metric otherwise). Never overwrites an existing choice.
+     */
+    suspend fun initialiseUnitsIfNeeded(countryCode: String?) {
+        val defaults = UnitPrefs.forCountry(countryCode)
+        if (dao.get(SettingsKeys.WEIGHT_UNIT) == null) setWeightUnit(defaults.weight)
+        if (dao.get(SettingsKeys.DISTANCE_UNIT) == null) setDistanceUnit(defaults.distance)
+    }
+
+    private fun parseUnits(weight: String?, distance: String?) = UnitPrefs(
+        weight = WeightUnit.entries.firstOrNull { it.name == weight } ?: WeightUnit.KG,
+        distance = DistanceUnit.entries.firstOrNull { it.name == distance } ?: DistanceUnit.KM,
+    )
 
     companion object {
         /** PRD 4.3: the rest timer defaults to 90 seconds. */

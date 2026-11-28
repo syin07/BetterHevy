@@ -19,6 +19,11 @@ object AutoCalc {
         return 1 shl f.ordinal
     }
 
+    private val trioMask: Int = trio.fold(0) { acc, f -> acc or bit(f) }
+
+    /** A value that may take part in a calculation: present, finite and not negative. */
+    private fun usable(x: Double?): Boolean = x != null && x.isFinite() && x >= 0.0
+
     /** True if the quantity behind [field] is marked auto-calculated in [autoMask]. PACE answers for SPEED. */
     fun isAuto(autoMask: Int, field: FieldType): Boolean =
         inTrio(field) && (autoMask and bit(field)) != 0
@@ -32,16 +37,18 @@ object AutoCalc {
         newValue: Double?,
     ): Result {
         val written = values.with(edited, newValue)
-        if (!inTrio(edited)) return Result(written, autoMask)
+        if (!inTrio(edited)) return Result(written, autoMask and trioMask)
         return recalculate(written, autoMask and bit(edited).inv(), columns)
     }
 
     /** Re-derives calculated values without an edit (for example after the visible columns changed). */
     fun recalculate(values: SetValues, autoMask: Int, columns: List<FieldType>): Result {
         var v = values
-        var mask = autoMask
+        var mask = autoMask and trioMask
         val speedVisible = FieldType.SPEED in columns || FieldType.PACE in columns
-        val typed = trio.filter { v[it] != null && (mask and bit(it)) == 0 }
+        // Typed negative or non-finite values count as absent. Accepted, because
+        // FieldCodec.parse never produces such values.
+        val typed = trio.filter { usable(v[it]) && (mask and bit(it)) == 0 }
 
         if (typed.size == 2) {
             val target = trio.first { it !in typed }
@@ -56,7 +63,12 @@ object AutoCalc {
                 val s = v.speedMps
                 val calc: Double? = when (target) {
                     FieldType.DISTANCE -> s!! * t!!
-                    FieldType.DURATION -> if (s!! > 0.0) (d!! / s).roundToLong().toDouble() else null
+                    FieldType.DURATION -> if (s!! > 0.0) {
+                        val q = d!! / s
+                        if (q.isFinite() && q < Long.MAX_VALUE.toDouble()) q.roundToLong().toDouble() else null
+                    } else {
+                        null
+                    }
                     else -> if (t!! > 0.0) d!! / t else null
                 }
                 val ok = calc != null && calc.isFinite() && calc >= 0.0

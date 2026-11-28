@@ -10,6 +10,7 @@ import app.setlist.platform.WorkoutNotifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import java.util.Locale
 
 /**
  * Manual dependency injection (PRD 3): one container owned by [SetlistApp], handed to
@@ -44,6 +45,7 @@ class AppContainer(
     fun onAppStart() {
         workoutNotifier.start()
         // Through the queue, so the library is in place before any user write runs.
+        writes.post { settings.initialiseUnitsIfNeeded(Locale.getDefault().country) }
         writes.post { exercises.seedBuiltInsIfNeeded() }
     }
 }

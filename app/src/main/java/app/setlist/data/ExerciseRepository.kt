@@ -1,6 +1,7 @@
 package app.setlist.data
 
 import androidx.room.withTransaction
+import app.setlist.core.AutoCalc
 import app.setlist.core.BuiltInExercises
 import app.setlist.core.Category
 import app.setlist.core.Clock
@@ -104,8 +105,10 @@ class ExerciseRepository(
     }
 
     /**
-     * Replaces the columns in one transaction. Never touches the sets table. Does nothing
-     * if the exercise does not exist.
+     * Replaces the columns in one transaction. Calculated values (distance, duration,
+     * speed) of this exercise's sets in the workout in progress are re-derived for the new
+     * columns; typed values and finished workouts are never changed. Does nothing if the
+     * exercise does not exist.
      */
     suspend fun setColumns(id: Long, columns: List<FieldType>) {
         require(columns.size in FieldType.MIN_COLUMNS..FieldType.MAX_COLUMNS) { "1 to 5 columns" }
@@ -116,6 +119,19 @@ class ExerciseRepository(
             dao.insertColumns(
                 columns.mapIndexed { index, field -> ExerciseColumnEntity(id, field, index) },
             )
+            // Calculated values follow the new columns, in the workout in progress only.
+            val workoutDao = db.workoutDao()
+            for (set in workoutDao.getSetsOfExerciseInActiveWorkout(id)) {
+                val r = AutoCalc.recalculate(set.values(), set.autoMask, columns)
+                workoutDao.updateSet(
+                    set.copy(
+                        distanceM = r.values.distanceM,
+                        durationS = r.values.durationS,
+                        speedMps = r.values.speedMps,
+                        autoMask = r.autoMask,
+                    ),
+                )
+            }
         }
     }
 

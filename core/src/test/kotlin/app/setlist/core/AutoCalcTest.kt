@@ -155,4 +155,71 @@ class AutoCalcTest {
         assertTrue(AutoCalc.isAuto(speedBit, PACE))
         assertFalse(AutoCalc.isAuto(distBit, PACE))
     }
+
+    private val odd = listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, -1.0)
+
+    @Test fun oddInputInAnyPositionNeverThrowsAndIsNotUsed() {
+        for (bad in odd) for (badField in all) {
+            val others = all.filter { it != badField }
+            var r = empty
+            r = edit(r, all, badField, bad)
+            r = edit(r, all, others[0], 1000.0)
+            r = edit(r, all, others[1], 300.0)
+            // The bad value counts as absent, so the two good ones calculate into its slot.
+            val v = r.values[badField]
+            assertTrue("$bad in $badField", v != null && v.isFinite() && v >= 0.0)
+            assertEquals(1 shl badField.ordinal, r.autoMask)
+        }
+    }
+
+    @Test fun oddValueAmongTwoTypedCalculatesNothing() {
+        for (bad in odd) {
+            val r = edit(edit(empty, all, DISTANCE, bad), all, DURATION, 300.0)
+            assertNull(r.values.speedMps)
+            assertEquals(0, r.autoMask)
+        }
+    }
+
+    @Test fun zeroInputsDoNotCrash() {
+        val a = edit(edit(empty, all, DISTANCE, 100.0), all, SPEED, 0.0)
+        assertNull(a.values.durationS)
+        val b = edit(edit(empty, all, DISTANCE, 100.0), all, DURATION, 0.0)
+        assertNull(b.values.speedMps)
+        val c = edit(edit(empty, all, SPEED, 0.0), all, DURATION, 50.0)
+        assertEquals(0.0, c.values.distanceM!!, 0.0)
+        val d = edit(edit(empty, all, DISTANCE, Double.MAX_VALUE), all, SPEED, 1e-300)
+        assertNull(d.values.durationS)
+    }
+
+    @Test fun maskDropsBitsOutsideTheTrio() {
+        val junk = (1 shl WEIGHT.ordinal) or (1 shl REPS.ordinal) or (1 shl 30)
+        val r = AutoCalc.recalculate(SetValues(distanceM = 1000.0, durationS = 300.0), junk, all)
+        assertEquals(speedBit, r.autoMask)
+        val w = AutoCalc.applyEdit(SetValues.EMPTY, junk or speedBit, all, WEIGHT, 5.0)
+        assertEquals(speedBit, w.autoMask)
+    }
+
+    @Test fun nothingIsCalculatedIntoAHiddenDistanceColumn() {
+        val cols = listOf(DURATION, SPEED)
+        val r = edit(edit(empty, cols, SPEED, 3.0), cols, DURATION, 100.0)
+        assertNull(r.values.distanceM)
+        assertEquals(0, r.autoMask)
+    }
+
+    @Test fun nothingIsCalculatedIntoAHiddenDurationColumn() {
+        val cols = listOf(DISTANCE, SPEED)
+        val r = edit(edit(empty, cols, DISTANCE, 1000.0), cols, SPEED, 3.0)
+        assertNull(r.values.durationS)
+        assertEquals(0, r.autoMask)
+    }
+
+    @Test fun typedThirdIsNotRecalculatedWhenAnInputChanges() {
+        var r = edit(edit(empty, all, DISTANCE, 1000.0), all, DURATION, 300.0)
+        r = edit(r, all, SPEED, 5.0)
+        assertEquals(0, r.autoMask)
+        r = edit(r, all, DISTANCE, 2000.0)
+        assertEquals(5.0, r.values.speedMps!!, 0.0)
+        assertEquals(300.0, r.values.durationS!!, 0.0)
+        assertEquals(0, r.autoMask)
+    }
 }
