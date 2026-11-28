@@ -340,7 +340,7 @@ class WorkoutFieldsUiTest {
             val speed2 = TestTags.setField(0, 1, "SPEED")
             val duration2 = TestTags.setField(0, 1, "DURATION")
             val distance2 = TestTags.setField(0, 1, "DISTANCE")
-            compose.onNodeWithTag(speed2).performTextInput("120")
+            compose.onNodeWithTag(speed2).performTextInput("12")
             compose.onNodeWithTag(duration2).performTextInput("200")
             waitForText(distance2, "0.40")
             waitForCalculated(distance2, true)
