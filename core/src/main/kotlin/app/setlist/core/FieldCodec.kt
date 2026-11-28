@@ -48,7 +48,7 @@ object FieldCodec {
             FieldType.DISTANCE -> decimal(si / units.distance.metresPerUnit, 2, trim = false)
             FieldType.DURATION -> formatClock(Math.round(si))
             FieldType.SPEED -> decimal(si * 3600.0 / units.distance.metresPerUnit, 1, trim = false)
-            FieldType.PACE -> if (si <= 0.0) "" else formatClock(Math.round(units.distance.metresPerUnit / si))
+            FieldType.PACE -> if (si <= 0.0) "" else paceText(Math.round(units.distance.metresPerUnit / si))
             FieldType.INCLINE -> decimal(si, 1, trim = true)
             FieldType.RPE -> decimal(si, 1, trim = true)
         }
@@ -59,12 +59,17 @@ object FieldCodec {
         val t = text.trim()
         if (t.isEmpty()) return ParseResult.Empty
         val si: Double? = when (field) {
-            FieldType.WEIGHT -> decimalIn(t, 2, "9999.99")?.let { it * units.weight.kgPerUnit }
+            // Maximums are on the stored SI value, using the larger of the two unit bounds
+            // (9999.99 kg, 9999.99 mi, 999.9 mph), so a value entered in one system can
+            // always be shown and re-entered in the other.
+            FieldType.WEIGHT -> decimalIn(t, 2, BigDecimal("9999.99"), units.weight.kgPerUnit)?.let { it * units.weight.kgPerUnit }
             FieldType.REPS -> if (t.length <= 4 && t.all(::isAsciiDigit)) t.toDouble() else null
-            FieldType.DISTANCE -> decimalIn(t, 2, "9999.99")?.let { it * units.distance.metresPerUnit }
-            FieldType.SPEED -> decimalIn(t, 1, "999.9")?.let { it * units.distance.metresPerUnit / 3600.0 }
-            FieldType.INCLINE -> decimalIn(t, 1, "100")
-            FieldType.RPE -> decimalIn(t, 1, "10")?.takeIf { it >= 1.0 && (it * 2) % 1.0 == 0.0 }
+            FieldType.DISTANCE ->
+                decimalIn(t, 2, MAX_DISTANCE_M, units.distance.metresPerUnit)?.let { it * units.distance.metresPerUnit }
+            FieldType.SPEED ->
+                decimalIn(t, 1, MAX_SPEED_M_PER_H, units.distance.metresPerUnit)?.let { it * units.distance.metresPerUnit / 3600.0 }
+            FieldType.INCLINE -> decimalIn(t, 1, BigDecimal("100"))
+            FieldType.RPE -> decimalIn(t, 1, BigDecimal("10"))?.takeIf { it >= 1.0 && (it * 2) % 1.0 == 0.0 }
             FieldType.DURATION -> durationSeconds(t)?.toDouble()
             FieldType.PACE -> paceSeconds(t)?.takeIf { it > 0 }?.let { units.distance.metresPerUnit / it }
         }
@@ -77,6 +82,18 @@ object FieldCodec {
         return format(field, a, units) == format(field, b, units)
     }
 
+    /** Largest pace shown or accepted: 999:59. Slower paces show as empty. */
+    private const val MAX_PACE_SECONDS = 999L * 60 + 59
+
+    // Larger-unit bounds in SI-per-unit terms: 9999.99 mi in metres, 999.9 mph in metres per hour.
+    private val MAX_DISTANCE_M = BigDecimal("9999.99") * BigDecimal("1609.344")
+    // Plus half a km/h display step (50 m/h): 999.9 mph shows as 1609.2 km/h, which must re-enter.
+    private val MAX_SPEED_M_PER_H = BigDecimal("999.9") * BigDecimal("1609.344") + BigDecimal("50")
+
+    /** Pace as `m:ss` in total minutes with ASCII digits (never `h:mm:ss`). */
+    private fun paceText(seconds: Long): String =
+        if (seconds > MAX_PACE_SECONDS) "" else "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+
     private fun isAsciiDigit(c: Char) = c in '0'..'9'
 
     private fun digits(s: String) = s.isNotEmpty() && s.all(::isAsciiDigit)
@@ -85,7 +102,7 @@ object FieldCodec {
      * A non-negative decimal with at most [maxPlaces] places (`.` or `,` separator) and at
      * most [max]. A trailing separator (`62.`) reads as the whole number.
      */
-    private fun decimalIn(text: String, maxPlaces: Int, max: String): Double? {
+    private fun decimalIn(text: String, maxPlaces: Int, max: BigDecimal, factor: Double = 1.0): Double? {
         val t = text.replace(',', '.')
         val dot = t.indexOf('.')
         val whole = if (dot < 0) t else t.substring(0, dot)
@@ -94,7 +111,7 @@ object FieldCodec {
         if (whole.isEmpty() && frac.isEmpty()) return null
         if (frac.length > maxPlaces || whole.length > 6) return null
         val value = BigDecimal(whole.ifEmpty { "0" } + "." + frac.ifEmpty { "0" })
-        return if (value > BigDecimal(max)) null else value.toDouble()
+        return if (value * BigDecimal.valueOf(factor) > max) null else value.toDouble()
     }
 
     /** Duration: `m:ss`, `mm:ss`, `mmm:ss`, `h:mm:ss`, or 1 to 6 digits read as `hhmmss`. */

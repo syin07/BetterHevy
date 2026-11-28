@@ -46,8 +46,51 @@ class FieldCodecTest {
 
     @Test
     fun weightLimitIsInDisplayUnit() {
+        // The maximum is on the stored kg value, so lb entries may go higher than 9999.99.
         assertTrue(parse(FieldType.WEIGHT, "9999.99", imperial) is ParseResult.Value)
-        assertEquals(ParseResult.Invalid, parse(FieldType.WEIGHT, "10000", imperial))
+        assertTrue(parse(FieldType.WEIGHT, "22046.2", imperial) is ParseResult.Value)
+        assertEquals(ParseResult.Invalid, parse(FieldType.WEIGHT, "22046.3", imperial))
+        assertEquals(ParseResult.Invalid, parse(FieldType.WEIGHT, "10000", metric))
+    }
+
+    @Test
+    fun imperialRejectedInput() {
+        assertInvalidIn(imperial, FieldType.DISTANCE, "1.234", "10000", "99999", "-1", "1:00")
+        assertInvalidIn(imperial, FieldType.SPEED, "6.25", "1000", "-3", "x")
+        assertInvalidIn(imperial, FieldType.PACE, "0:00", "8:7", "8:75", "8:", ":30", "1:2:3", "1:05:00", "90", "-8:00", "8.5")
+        assertInvalidIn(imperial, FieldType.WEIGHT, "135.123", "-1", "1,2,3")
+    }
+
+    private fun assertInvalidIn(units: UnitPrefs, field: FieldType, vararg texts: String) {
+        for (t in texts) assertEquals("$field '$t' ($units)", ParseResult.Invalid, parse(field, t, units))
+    }
+
+    @Test
+    fun largestAcceptedValueInOneSystemParsesInTheOther() {
+        // Entries at the SI bound in each unit system, shown in the other system, re-enter.
+        val cases = listOf(
+            Triple(FieldType.WEIGHT, "9999.99", metric) to imperial,
+            Triple(FieldType.WEIGHT, "22046.2", imperial) to metric,
+            Triple(FieldType.DISTANCE, "9999.99", imperial) to metric,
+            Triple(FieldType.DISTANCE, "16093.42", metric) to imperial,
+            Triple(FieldType.SPEED, "999.9", imperial) to metric,
+            Triple(FieldType.SPEED, "1609.2", metric) to imperial,
+        )
+        for ((entry, other) in cases) {
+            val (field, text, units) = entry
+            val si = value(field, text, units)
+            val shown = fmt(field, si, other)
+            val back = parse(field, shown, other)
+            assertTrue("$field $text ($units) shown as '$shown' in $other", back is ParseResult.Value)
+            assertEquals(shown, fmt(field, (back as ParseResult.Value).si, other))
+        }
+    }
+
+    @Test
+    fun roundTripNearMaxima() {
+        assertRoundTrip(FieldType.WEIGHT, (999000..999999).asSequence().map { it / 100.0 })
+        assertRoundTrip(FieldType.DISTANCE, (16_000_000..16_093_423 step 13).asSequence().map { it.toDouble() })
+        assertRoundTrip(FieldType.SPEED, (44_000..44_699).asSequence().map { it / 100.0 })
     }
 
     @Test
@@ -74,7 +117,7 @@ class FieldCodecTest {
         assertEquals(1609.344, value(FieldType.DISTANCE, "1", imperial), 1e-9)
         assertEquals(5000.0, value(FieldType.DISTANCE, "5."), 1e-9)
         assertValid(FieldType.DISTANCE, "0", "9999.99")
-        assertInvalid(FieldType.DISTANCE, "1.234", "-1", "10000", "x", "1..2")
+        assertInvalid(FieldType.DISTANCE, "1.234", "-1", "16093.5", "x", "1..2")
         assertEquals("1.00", fmt(FieldType.DISTANCE, 1000.0))
         assertEquals("0.40", fmt(FieldType.DISTANCE, 400.0))
         assertEquals("1.00", fmt(FieldType.DISTANCE, 1609.344, imperial))
@@ -86,7 +129,7 @@ class FieldCodecTest {
         assertEquals("12.0", fmt(FieldType.SPEED, 12000.0 / 3600.0))
         assertEquals("6.2", fmt(FieldType.SPEED, value(FieldType.SPEED, "6.2", imperial), imperial))
         assertValid(FieldType.SPEED, "0", "999.9", "10,5")
-        assertInvalid(FieldType.SPEED, "10.55", "1000", "-2", "fast")
+        assertInvalid(FieldType.SPEED, "10.55", "1609.3", "-2", "fast")
     }
 
     @Test
@@ -126,7 +169,6 @@ class FieldCodecTest {
         assertEquals(45.0, value(FieldType.DURATION, "45"), 0.0)
         assertEquals(90.0, value(FieldType.DURATION, "130"), 0.0)
         assertEquals(600.0, value(FieldType.DURATION, "1000"), 0.0)
-        assertEquals(5400.0, value(FieldType.DURATION, "13000"), 0.0)
         assertEquals(5400.0, value(FieldType.DURATION, "13000"), 0.0)
         assertEquals(3665.0, value(FieldType.DURATION, "10105"), 0.0)
         assertInvalid(FieldType.DURATION, "90", "175", "1000000", "-5")
@@ -204,27 +246,43 @@ class FieldCodecTest {
     }
 
     @Test
-    fun switchingUnitsNeverChangesStoredValue() {
-        val stored = 61.2349
-        val shownMetric = fmt(FieldType.WEIGHT, stored, metric)
-        val shownImperial = fmt(FieldType.WEIGHT, stored, imperial)
-        assertEquals("61.23", shownMetric)
-        assertEquals("135", shownImperial)
-        assertEquals(stored, stored, 0.0)
-        assertEquals(shownMetric, fmt(FieldType.WEIGHT, stored, metric))
+    fun paceRoundTripsEveryWholeSecondPace() {
+        for (u in both) {
+            for (secs in 1..(999 * 60 + 59)) {
+                val text = "${secs / 60}:${(secs % 60).toString().padStart(2, '0')}"
+                val si = value(FieldType.PACE, text, u)
+                assertEquals("$text in $u", text, fmt(FieldType.PACE, si, u))
+            }
+        }
     }
 
     @Test
-    fun sameDisplayAgreesWithFormat() {
-        for (u in both) for (f in FieldType.entries) {
-            for ((a, b) in listOf(60.0 to 60.001, 60.0 to 61.0, 3.0 to 3.4, 1.0 to 1.0)) {
-                assertEquals(
-                    fmt(f, a, u) == fmt(f, b, u),
-                    FieldCodec.sameDisplay(f, a, b, u),
-                )
-            }
+    fun paceFormatsAsTotalMinutes() {
+        assertEquals("60:00", fmt(FieldType.PACE, 1000.0 / 3600))
+        assertEquals("999:59", fmt(FieldType.PACE, 1000.0 / (999 * 60 + 59)))
+        assertEquals("", fmt(FieldType.PACE, 1000.0 / (999 * 60 + 60)))
+        assertEquals(1000.0 / 3600, value(FieldType.PACE, "60:00"), 1e-9)
+    }
+
+    @Test
+    fun switchingUnitsKeepsTheStoredValueToDisplayPrecision() {
+        // Shown in the source system, re-entered, then shown in the other system: same as
+        // showing the original there. Source values are exact in the source system.
+        fun check(field: FieldType, x: Double, from: UnitPrefs, to: UnitPrefs) {
+            val reEntered = parse(field, fmt(field, x, from), from) as ParseResult.Value
+            assertEquals("$field $x", fmt(field, x, to), fmt(field, reEntered.si, to))
         }
+        for (i in 0..300) check(FieldType.WEIGHT, i * 0.45359237, imperial, metric)
+        for (i in 0..300) check(FieldType.WEIGHT, i * 0.25, metric, imperial)
+        for (i in 0..500) check(FieldType.DISTANCE, i * 1609.344, imperial, metric)
+        for (i in 0..500) check(FieldType.DISTANCE, i * 10.0, metric, imperial)
+    }
+
+    @Test
+    fun sameDisplayHasKnownAnswers() {
+        assertTrue(FieldCodec.sameDisplay(FieldType.WEIGHT, 60.0, 60.004, metric))
+        assertTrue(!FieldCodec.sameDisplay(FieldType.WEIGHT, 60.0, 60.005, metric))
         assertTrue(FieldCodec.sameDisplay(FieldType.WEIGHT, null, null, metric))
-        assertTrue(!FieldCodec.sameDisplay(FieldType.WEIGHT, null, 1.0, metric))
+        assertTrue(!FieldCodec.sameDisplay(FieldType.WEIGHT, null, 0.0, metric))
     }
 }
