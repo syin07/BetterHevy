@@ -36,7 +36,7 @@ abstract class WorkoutDao {
             WHERE we.workoutId = w.id AND s.prType IS NOT NULL) AS prCount
         FROM workouts w
         WHERE w.finishedAt IS NOT NULL
-        ORDER BY w.startedAt DESC
+        ORDER BY w.startedAt DESC, w.id DESC
         """,
     )
     abstract fun observeFinished(): Flow<List<WorkoutSummaryRow>>
@@ -209,4 +209,36 @@ abstract class WorkoutDao {
             .associateWith { getPreviousSets(it, workoutId) }
         return WorkoutSnapshot(row, previous)
     }
+
+    // Routines, repeating and editing finished workouts
+
+    @Query(
+        """
+        SELECT w.id, w.name, w.startedAt, w.finishedAt,
+          (SELECT COUNT(*) FROM workout_exercises we WHERE we.workoutId = w.id) AS exerciseCount,
+          (SELECT COUNT(*) FROM sets s
+             JOIN workout_exercises we ON we.id = s.workoutExerciseId
+            WHERE we.workoutId = w.id AND s.prType IS NOT NULL) AS prCount
+        FROM workouts w
+        WHERE w.finishedAt IS NOT NULL
+        ORDER BY w.startedAt DESC, w.id DESC
+        LIMIT 1
+        """,
+    )
+    abstract fun observeLastFinished(): Flow<WorkoutSummaryRow?>
+
+    /** Each card of the workout in position order with its number of set rows. */
+    @Query(
+        """
+        SELECT we.exerciseId AS exerciseId,
+          (SELECT COUNT(*) FROM sets s WHERE s.workoutExerciseId = we.id) AS setCount
+        FROM workout_exercises we
+        WHERE we.workoutId = :workoutId
+        ORDER BY we.position, we.id
+        """,
+    )
+    abstract suspend fun getCardSetCounts(workoutId: Long): List<CardSetCountRow>
+
+    @Query("UPDATE workouts SET startedAt = :startedAt, finishedAt = :finishedAt WHERE id = :id")
+    abstract suspend fun setTimes(id: Long, startedAt: Long, finishedAt: Long)
 }

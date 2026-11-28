@@ -3,6 +3,7 @@ package app.setlist
 import android.content.Context
 import app.setlist.core.Clock
 import app.setlist.data.ExerciseRepository
+import app.setlist.data.RoutineRepository
 import app.setlist.data.SettingsRepository
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.db.SetlistDatabase
@@ -30,6 +31,7 @@ class AppContainer(
     val settings = SettingsRepository(database.settingsDao())
     val exercises = ExerciseRepository(database, clock)
     val workouts = WorkoutRepository(database, clock)
+    val routines = RoutineRepository(database, clock)
 
     /** Test hook: when set, overrides whether the workout notification may be posted. */
     @Volatile
