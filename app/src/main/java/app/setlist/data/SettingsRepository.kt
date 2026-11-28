@@ -39,6 +39,9 @@ object SettingsKeys {
 
     /** ISO local date (yyyy-MM-dd) on which the skip-day notification was last posted. */
     const val SKIP_DAY_LAST_POSTED = "skip_day_last_posted"
+
+    /** ISO local date on which the 20:00 skip-day decision was last made (post or not). */
+    const val SKIP_DAY_LAST_EVALUATED = "skip_day_last_evaluated"
 }
 
 /**
@@ -85,6 +88,13 @@ class SettingsRepository(private val dao: SettingsDao) {
         dao.get(SettingsKeys.SKIP_DAY_LAST_POSTED)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
     suspend fun setSkipDayLastPosted(date: LocalDate) = put(SettingsKeys.SKIP_DAY_LAST_POSTED, date.toString())
+
+    /** The local date on which the skip-day decision was last made, or null. */
+    suspend fun skipDayLastEvaluated(): LocalDate? =
+        dao.get(SettingsKeys.SKIP_DAY_LAST_EVALUATED)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    suspend fun setSkipDayLastEvaluated(date: LocalDate) =
+        put(SettingsKeys.SKIP_DAY_LAST_EVALUATED, date.toString())
 
     // Units (PRD 4.9). Stored as the enum constant names.
 

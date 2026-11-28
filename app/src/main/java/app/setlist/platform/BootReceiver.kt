@@ -12,7 +12,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * the process is enough for the workout notifier: SetlistApp runs
  * AppContainer.onAppStart(). The receiver stays alive (goAsync) until the notifier has
  * applied its first state, so the process is not frozen before the notification is
- * posted again, and until the skip-day alarm is scheduled again (PRD 4.8).
+ * posted again, and until the skip-day alarm is scheduled again (PRD 4.8). It never
+ * posts the skip-day notification; only the alarm does.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -20,8 +21,10 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         container.appScope.launch {
             try {
-                withTimeoutOrNull(5_000) { container.workoutNotifier.awaitFirstApply() }
-                withTimeoutOrNull(5_000) { container.skipDay.catchUpAndSchedule() }
+                withTimeoutOrNull(8_000) {
+                    container.workoutNotifier.awaitFirstApply()
+                    container.skipDay.reschedule()
+                }
             } finally {
                 pending.finish()
             }

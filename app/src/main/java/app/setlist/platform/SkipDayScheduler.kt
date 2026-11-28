@@ -11,6 +11,28 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
+/** The slice of AlarmManager the scheduler uses, so tests can observe it. */
+interface AlarmSetter {
+    fun canScheduleExact(): Boolean
+    fun setExact(atMillis: Long, pending: PendingIntent)
+    fun setInexact(atMillis: Long, pending: PendingIntent)
+    fun cancel(pending: PendingIntent)
+}
+
+class AndroidAlarmSetter(context: Context) : AlarmSetter {
+    private val alarms = context.getSystemService(AlarmManager::class.java)
+
+    override fun canScheduleExact() = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
+
+    override fun setExact(atMillis: Long, pending: PendingIntent) =
+        alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+
+    override fun setInexact(atMillis: Long, pending: PendingIntent) =
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+
+    override fun cancel(pending: PendingIntent) = alarms.cancel(pending)
+}
+
 /** Owns the one alarm for the next 20:00 local time (PRD 4.8). No service, no server. */
 class SkipDayScheduler(
     context: Context,
@@ -18,14 +40,15 @@ class SkipDayScheduler(
     private val clock: Clock,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
     private val requestCode: Int = NotificationChannels.NOTIFICATION_SKIP_DAY,
+    private val alarms: AlarmSetter = AndroidAlarmSetter(context),
+    private val intent: Intent = Intent(context, SkipDayReceiver::class.java),
 ) {
     private val context = context.applicationContext
-    private val alarms = this.context.getSystemService(AlarmManager::class.java)
 
     private fun pendingIntent(flags: Int): PendingIntent? = PendingIntent.getBroadcast(
         context,
         requestCode,
-        Intent(context, SkipDayReceiver::class.java),
+        intent,
         flags or PendingIntent.FLAG_IMMUTABLE,
     )
 
@@ -34,15 +57,10 @@ class SkipDayScheduler(
         val now = Instant.ofEpochMilli(clock.nowMillis()).atZone(zone())
         val at = nextTrigger(now).toInstant().toEpochMilli()
         val pending = pendingIntent(PendingIntent.FLAG_UPDATE_CURRENT) ?: return
-        val exact = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
         try {
-            if (exact) {
-                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-            } else {
-                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-            }
+            if (alarms.canScheduleExact()) alarms.setExact(at, pending) else alarms.setInexact(at, pending)
         } catch (e: SecurityException) {
-            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+            alarms.setInexact(at, pending)
         }
     }
 

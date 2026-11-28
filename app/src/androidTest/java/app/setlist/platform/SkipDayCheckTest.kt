@@ -76,8 +76,8 @@ class SkipDayCheckTest {
     fun postsAtTwentyWithExactText() = runBlocking {
         assertTrue(check().run())
         val n = posted()!!.notification
-        assertEquals("did ur fatass skip today?", n.extras.getCharSequence("android.text").toString())
-        assertEquals("Setlist", n.extras.getCharSequence("android.title").toString())
+        assertEquals("did ur fatass skip today?", n.extras.getCharSequence("android.title").toString())
+        assertNull(n.extras.getCharSequence("android.text"))
         assertEquals(NotificationChannels.REMINDERS, n.channelId)
         assertTrue(n.flags and android.app.Notification.FLAG_AUTO_CANCEL != 0)
         assertEquals(day, settings.skipDayLastPosted())
@@ -201,31 +201,36 @@ class SkipDayCheckTest {
     }
 
     @Test
-    fun schedulerRegistersAndCancelsTheAlarm() {
-        val scheduler = SkipDayScheduler(context, settings, clock, { zone }, TEST_ID)
-        scheduler.cancel()
-        assertFalse(scheduler.isScheduled())
-        scheduler.schedule()
-        assertTrue(scheduler.isScheduled())
-        scheduler.schedule() // idempotent
-        assertTrue(scheduler.isScheduled())
-        scheduler.cancel()
-        assertFalse(scheduler.isScheduled())
+    fun aWorkoutActiveAtTwentyThenDiscardedDoesNotPostLater() = runBlocking {
+        val id = workouts.startWorkout("Now")
+        val check = check()
+        assertFalse(check.run())
+        workouts.deleteWorkout(id)
+        clock.now = millis(day, 20, 40)
+        assertFalse(check.run())
+        assertNull(posted())
     }
 
     @Test
-    fun syncFollowsTheSetting() = runBlocking {
-        val scheduler = SkipDayScheduler(context, settings, clock, { zone }, TEST_ID)
-        scheduler.cancel()
-        scheduler.sync()
-        assertTrue(scheduler.isScheduled())
+    fun settingOffAtTwentyThenOnDoesNotPostLaterThatEvening() = runBlocking {
         settings.setSkipDayEnabled(false)
-        scheduler.sync()
-        assertFalse(scheduler.isScheduled())
+        val check = check()
+        assertFalse(check.run())
         settings.setSkipDayEnabled(true)
-        scheduler.sync()
-        assertTrue(scheduler.isScheduled())
-        scheduler.cancel()
+        clock.now = millis(day, 21)
+        assertFalse(check.run())
+        assertNull(posted())
+    }
+
+    @Test
+    fun aRunBeforeTwentyDoesNotMarkTheDayEvaluated() = runBlocking {
+        val check = check()
+        clock.now = millis(day, 19, 30)
+        assertFalse(check.run())
+        assertNull(settings.skipDayLastEvaluated())
+        clock.now = millis(day, 20)
+        assertTrue(check.run())
+        assertEquals(day, settings.skipDayLastEvaluated())
     }
 
     private companion object {

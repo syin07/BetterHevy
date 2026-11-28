@@ -1,39 +1,65 @@
 package app.setlist.platform
 
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Ties the skip-day check and alarm together (PRD 4.8). One instance lives in the
- * AppContainer as `container.skipDay`.
+ * AppContainer as `container.skipDay`. Only the alarm ([onAlarm]) ever runs the check;
+ * every other entry point only schedules or cancels the alarm and never posts.
  */
 class SkipDayController(
-    private val check: SkipDayCheck,
+    private val check: suspend () -> Unit,
     private val scheduler: SkipDayScheduler,
     private val scope: CoroutineScope,
 ) {
     /**
-     * Process start, device boot, app update, clock or time zone change: runs the check
-     * once (it only posts from 20:00 on, when nothing was posted today), then schedules
-     * the next alarm.
+     * The alarm fired. The next alarm is scheduled first (and cannot be cancelled by a
+     * timeout), then the check runs. Failures are logged, never thrown.
      */
-    suspend fun catchUpAndSchedule() {
+    suspend fun onAlarm() {
+        reschedule()
         try {
-            check.run()
-        } finally {
-            scheduler.sync()
+            check()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "skip-day check failed", e)
         }
     }
 
-    /** The alarm fired: check, then schedule the next day. */
-    suspend fun onAlarm() = catchUpAndSchedule()
-
-    fun onAppStart() {
-        scope.launch { catchUpAndSchedule() }
+    /**
+     * Process start, device boot, app update, clock or time zone change: schedules or
+     * cancels the alarm according to the setting. Never posts.
+     */
+    suspend fun reschedule() {
+        try {
+            withContext(NonCancellable) { scheduler.sync() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "skip-day scheduling failed", e)
+        }
     }
 
-    /** Call after the Settings switch was written: schedules or cancels the alarm. */
+    fun onAppStart() {
+        scope.launch { reschedule() }
+    }
+
+    /**
+     * Schedules or cancels the alarm after the setting changed. It re-reads the setting,
+     * so the write must have landed: the Settings screen calls
+     * `writes.post(write = { settings.setSkipDayEnabled(x) }, then = { container.skipDay.onSettingChanged() })`.
+     */
     fun onSettingChanged() {
-        scope.launch { scheduler.sync() }
+        scope.launch { reschedule() }
+    }
+
+    private companion object {
+        const val TAG = "SkipDay"
     }
 }

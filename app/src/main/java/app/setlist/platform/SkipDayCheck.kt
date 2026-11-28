@@ -34,20 +34,27 @@ class SkipDayCheck(
     private val context = context.applicationContext
     private val mutex = Mutex()
 
-    /** Posts the notification if it is due. Returns true when it was posted. */
+    /**
+     * The once-a-day decision, made by the 20:00 alarm and nothing else (PRD 4.8). Runs at
+     * or after 20:00 only; the first such run of a local day decides (post or not) and
+     * records the day as evaluated, so later runs the same day do nothing. Starting the
+     * app, a reboot or switching the setting never decide. If the phone was off at
+     * 20:00, that day simply gets no notification. Returns true when it posted.
+     */
     suspend fun run(): Boolean = mutex.withLock {
         val now = Instant.ofEpochMilli(clock.nowMillis()).atZone(zone())
-        // An alarm delivered late, after midnight, must not post for the wrong day.
+        // An alarm delivered late, after midnight, must not decide for the wrong day.
         if (now.toLocalTime() < TRIGGER_TIME) return false
-        val enabled = settings.skipDayEnabled()
-        if (!enabled) return false
         val today = now.toLocalDate()
+        if (settings.skipDayLastEvaluated() == today) return false
+        val enabled = settings.skipDayEnabled()
         val from = today.atStartOfDay(now.zone).toInstant().toEpochMilli()
         val until = today.plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
         val finishedToday = workouts.hasFinishedWorkoutBetween(from, until)
         val active = workouts.getActiveWorkout() != null
         val alreadyPosted = settings.skipDayLastPosted() == today
         val allowed = canPost()
+        settings.setSkipDayLastEvaluated(today)
         if (!shouldPostSkipDay(enabled, allowed, finishedToday, active, alreadyPosted)) return false
         if (!post()) return false
         settings.setSkipDayLastPosted(today)
@@ -65,8 +72,7 @@ class SkipDayCheck(
 
     internal fun build() = NotificationCompat.Builder(context, NotificationChannels.REMINDERS)
         .setSmallIcon(R.drawable.ic_notification)
-        .setContentTitle("Setlist")
-        .setContentText(TEXT)
+        .setContentTitle(TEXT) // The sentence once; the system header shows the app name.
         .setAutoCancel(true)
         .setCategory(NotificationCompat.CATEGORY_REMINDER)
         .setContentIntent(

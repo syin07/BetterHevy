@@ -59,7 +59,7 @@ class AppContainer(
             workouts,
             clock,
             canPost = { canPostOverride ?: WorkoutNotifier.defaultCanPost(context) },
-        ),
+        )::run,
         scheduler = SkipDayScheduler(context, settings, clock),
         scope = appScope,
     )
