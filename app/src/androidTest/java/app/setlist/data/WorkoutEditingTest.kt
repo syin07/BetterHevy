@@ -7,8 +7,12 @@ import app.setlist.core.Category
 import app.setlist.core.FieldType
 import app.setlist.data.db.SetEntity
 import app.setlist.data.db.SetlistDatabase
+import app.setlist.data.db.WorkoutEntity
+import app.setlist.data.db.WorkoutExerciseEntity
 import app.setlist.data.model.WorkoutDetail
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -265,5 +269,98 @@ class WorkoutEditingTest {
         workouts.addExercise(w, bench, 2)
         assertEquals(detail(w), workouts.observeWorkout(w).first())
         assertNotNull(detail(w).exercises.single().sets[0].placeholder)
+    }
+
+    @Test
+    fun placeholderSourceIsChosenByStartedAtNotId() = runBlocking {
+        finished(bench, listOf(60.0 to 8)) // lower id, later startedAt
+        val earlierId = dao.insertWorkout(
+            WorkoutEntity(name = "Old", startedAt = 1_000L, finishedAt = 2_000L),
+        )
+        val card = dao.insertWorkoutExercise(WorkoutExerciseEntity(workoutId = earlierId, exerciseId = bench, position = 0))
+        dao.insertSet(SetEntity(workoutExerciseId = card, position = 0, done = true, weightKg = 10.0, reps = 1))
+        val w = workouts.startWorkout()
+        workouts.addExercise(w, bench)
+        assertEquals(60.0, detail(w).exercises.single().sets.single().placeholder!!.weightKg!!, 0.0)
+    }
+
+    @Test
+    fun placeholderUsesLowestPositionCardOfPreviousWorkout() = runBlocking {
+        val prev = dao.insertWorkout(WorkoutEntity(name = "Prev", startedAt = 1_000L, finishedAt = 2_000L))
+        val highPos = dao.insertWorkoutExercise(WorkoutExerciseEntity(workoutId = prev, exerciseId = bench, position = 1))
+        dao.insertSet(SetEntity(workoutExerciseId = highPos, position = 0, done = true, weightKg = 10.0, reps = 1))
+        val lowPos = dao.insertWorkoutExercise(WorkoutExerciseEntity(workoutId = prev, exerciseId = bench, position = 0))
+        dao.insertSet(SetEntity(workoutExerciseId = lowPos, position = 0, done = true, weightKg = 20.0, reps = 2))
+        val w = workouts.startWorkout()
+        workouts.addExercise(w, bench)
+        assertEquals(20.0, detail(w).exercises.single().sets.single().placeholder!!.weightKg!!, 0.0)
+    }
+
+    @Test
+    fun tickFillsFromMatchingOrdinalAfterAnEarlierRowIsDeleted() = runBlocking {
+        finished(bench, listOf(40.0 to 5, 45.0 to 6))
+        val w = workouts.startWorkout()
+        val card = workouts.addExercise(w, bench, 3)
+        val ids = dao.getSetsOfCard(card).map { it.id }
+        workouts.deleteSet(ids[0])
+        assertTrue(workouts.setDone(ids[1], true)) // now the first row: ordinal 0
+        assertEquals(40.0, dao.getSet(ids[1])!!.weightKg!!, 0.0)
+        assertTrue(workouts.setDone(ids[2], true)) // second row: ordinal 1
+        val stored = dao.getSet(ids[2])!!
+        assertEquals(45.0, stored.weightKg!!, 0.0)
+        assertEquals(6, stored.reps)
+    }
+
+    @Test
+    fun observeWorkoutReemitsAfterAWrite() = runBlocking {
+        finished(bench, listOf(60.0 to 8, 62.5 to 6))
+        val w = workouts.startWorkout()
+        workouts.addExercise(w, bench)
+        val seen = withTimeout(10_000) {
+            kotlinx.coroutines.coroutineScope scope@{
+                val updated = this@scope.async(kotlinx.coroutines.Dispatchers.Default) {
+                    workouts.observeWorkout(w).first { it!!.exercises.single().sets.size == 2 }
+                }
+                workouts.addSet(detail(w).exercises.single().id)
+                updated.await()
+            }
+        }
+        assertEquals(detail(w), seen)
+        assertNotNull(seen!!.exercises.single().sets[1].placeholder)
+    }
+
+    @Test
+    fun tickingATickedSetKeepsItsCompletedAt() = runBlocking {
+        finished(bench, listOf(60.0 to 8))
+        val w = workouts.startWorkout()
+        workouts.addExercise(w, bench)
+        val id = detail(w).exercises.single().sets.single().id
+        assertTrue(workouts.setDone(id, true))
+        val stamp = dao.getSet(id)!!.completedAt
+        clock.advanceSeconds(60)
+        assertTrue(workouts.setDone(id, true))
+        assertEquals(stamp, dao.getSet(id)!!.completedAt)
+    }
+
+    @Test
+    fun tickOnFinishedWorkoutDoesNotFill() = runBlocking {
+        finished(bench, listOf(50.0 to 10))
+        val later = finished(bench, listOf(55.0 to 9))
+        val card = dao.getWorkoutExercises(later).single().id
+        val id = dao.insertSet(SetEntity(workoutExerciseId = card, position = 5, reps = 7))
+        assertTrue(workouts.setDone(id, true))
+        val stored = dao.getSet(id)!!
+        assertTrue(stored.done)
+        assertNull(stored.weightKg)
+        assertEquals(7, stored.reps)
+        // With no values at all it cannot be ticked, even though earlier data exists.
+        val empty = dao.insertSet(SetEntity(workoutExerciseId = card, position = 6))
+        assertFalse(workouts.setDone(empty, true))
+    }
+
+    @Test
+    fun untickingAMissingSetReturnsFalse() = runBlocking {
+        assertFalse(workouts.setDone(9_999L, false))
+        assertFalse(workouts.setDone(9_999L, true))
     }
 }

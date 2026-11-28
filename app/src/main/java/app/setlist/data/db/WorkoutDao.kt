@@ -8,28 +8,24 @@ import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface WorkoutDao {
+abstract class WorkoutDao {
     // Workouts
 
     @Insert
-    suspend fun insertWorkout(workout: WorkoutEntity): Long
+    abstract suspend fun insertWorkout(workout: WorkoutEntity): Long
 
     @Query("SELECT * FROM workouts WHERE finishedAt IS NULL ORDER BY startedAt DESC LIMIT 1")
-    fun observeActive(): Flow<WorkoutEntity?>
+    abstract fun observeActive(): Flow<WorkoutEntity?>
 
     @Query("SELECT * FROM workouts WHERE finishedAt IS NULL ORDER BY startedAt DESC LIMIT 1")
-    suspend fun getActive(): WorkoutEntity?
+    abstract suspend fun getActive(): WorkoutEntity?
 
     @Query("SELECT * FROM workouts WHERE id = :id")
-    suspend fun getWorkout(id: Long): WorkoutEntity?
+    abstract suspend fun getWorkout(id: Long): WorkoutEntity?
 
     @Transaction
     @Query("SELECT * FROM workouts WHERE id = :id")
-    fun observeWorkout(id: Long): Flow<WorkoutWithExercises?>
-
-    @Transaction
-    @Query("SELECT * FROM workouts WHERE id = :id")
-    suspend fun getWorkoutWithExercises(id: Long): WorkoutWithExercises?
+    abstract suspend fun getWorkoutWithExercises(id: Long): WorkoutWithExercises?
 
     @Query(
         """
@@ -43,24 +39,24 @@ interface WorkoutDao {
         ORDER BY w.startedAt DESC
         """,
     )
-    fun observeFinished(): Flow<List<WorkoutSummaryRow>>
+    abstract fun observeFinished(): Flow<List<WorkoutSummaryRow>>
 
     @Query("UPDATE workouts SET finishedAt = :finishedAt WHERE id = :id")
-    suspend fun setFinishedAt(id: Long, finishedAt: Long?)
+    abstract suspend fun setFinishedAt(id: Long, finishedAt: Long?)
 
     @Query("UPDATE workouts SET name = :name WHERE id = :id")
-    suspend fun setWorkoutName(id: Long, name: String)
+    abstract suspend fun setWorkoutName(id: Long, name: String)
 
     @Query("DELETE FROM workouts WHERE id = :id")
-    suspend fun deleteWorkout(id: Long)
+    abstract suspend fun deleteWorkout(id: Long)
 
     // Exercises in a workout
 
     @Insert
-    suspend fun insertWorkoutExercise(workoutExercise: WorkoutExerciseEntity): Long
+    abstract suspend fun insertWorkoutExercise(workoutExercise: WorkoutExerciseEntity): Long
 
     @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM workout_exercises WHERE workoutId = :workoutId")
-    suspend fun nextExercisePosition(workoutId: Long): Int
+    abstract suspend fun nextExercisePosition(workoutId: Long): Int
 
     @Query(
         """
@@ -69,42 +65,42 @@ interface WorkoutDao {
           AND id NOT IN (SELECT workoutExerciseId FROM sets)
         """,
     )
-    suspend fun deleteExercisesWithoutSets(workoutId: Long)
+    abstract suspend fun deleteExercisesWithoutSets(workoutId: Long)
 
     // Sets
 
     @Insert
-    suspend fun insertSet(set: SetEntity): Long
+    abstract suspend fun insertSet(set: SetEntity): Long
 
     @Query("SELECT * FROM sets WHERE id = :id")
-    suspend fun getSet(id: Long): SetEntity?
+    abstract suspend fun getSet(id: Long): SetEntity?
 
     @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM sets WHERE workoutExerciseId = :workoutExerciseId")
-    suspend fun nextSetPosition(workoutExerciseId: Long): Int
+    abstract suspend fun nextSetPosition(workoutExerciseId: Long): Int
 
     @Query("UPDATE sets SET weightKg = :value WHERE id = :setId")
-    suspend fun setWeightKg(setId: Long, value: Double?)
+    abstract suspend fun setWeightKg(setId: Long, value: Double?)
 
     @Query("UPDATE sets SET reps = :value WHERE id = :setId")
-    suspend fun setReps(setId: Long, value: Int?)
+    abstract suspend fun setReps(setId: Long, value: Int?)
 
     @Query("UPDATE sets SET distanceM = :value WHERE id = :setId")
-    suspend fun setDistanceM(setId: Long, value: Double?)
+    abstract suspend fun setDistanceM(setId: Long, value: Double?)
 
     @Query("UPDATE sets SET durationS = :value WHERE id = :setId")
-    suspend fun setDurationS(setId: Long, value: Double?)
+    abstract suspend fun setDurationS(setId: Long, value: Double?)
 
     @Query("UPDATE sets SET speedMps = :value WHERE id = :setId")
-    suspend fun setSpeedMps(setId: Long, value: Double?)
+    abstract suspend fun setSpeedMps(setId: Long, value: Double?)
 
     @Query("UPDATE sets SET inclinePct = :value WHERE id = :setId")
-    suspend fun setInclinePct(setId: Long, value: Double?)
+    abstract suspend fun setInclinePct(setId: Long, value: Double?)
 
     @Query("UPDATE sets SET rpe = :value WHERE id = :setId")
-    suspend fun setRpe(setId: Long, value: Double?)
+    abstract suspend fun setRpe(setId: Long, value: Double?)
 
     @Query("UPDATE sets SET done = :done, completedAt = :completedAt WHERE id = :setId")
-    suspend fun setDone(setId: Long, done: Boolean, completedAt: Long?)
+    abstract suspend fun setDone(setId: Long, done: Boolean, completedAt: Long?)
 
     @Query(
         """
@@ -113,7 +109,7 @@ interface WorkoutDao {
           (SELECT id FROM workout_exercises WHERE workoutId = :workoutId)
         """,
     )
-    suspend fun countDoneSets(workoutId: Long): Int
+    abstract suspend fun countDoneSets(workoutId: Long): Int
 
     @Query(
         """
@@ -122,7 +118,7 @@ interface WorkoutDao {
           (SELECT id FROM workout_exercises WHERE workoutId = :workoutId)
         """,
     )
-    suspend fun countOpenSets(workoutId: Long): Int
+    abstract suspend fun countOpenSets(workoutId: Long): Int
 
     @Query(
         """
@@ -131,42 +127,42 @@ interface WorkoutDao {
           (SELECT id FROM workout_exercises WHERE workoutId = :workoutId)
         """,
     )
-    suspend fun deleteOpenSets(workoutId: Long)
+    abstract suspend fun deleteOpenSets(workoutId: Long)
 
     // Editing a workout in progress
 
     @Query("UPDATE workouts SET note = :note WHERE id = :id")
-    suspend fun setWorkoutNote(id: Long, note: String)
+    abstract suspend fun setWorkoutNote(id: Long, note: String)
 
     @Query("UPDATE workout_exercises SET note = :note WHERE id = :id")
-    suspend fun setExerciseNote(id: Long, note: String)
+    abstract suspend fun setExerciseNote(id: Long, note: String)
 
     @Query("SELECT * FROM workout_exercises WHERE id = :id")
-    suspend fun getWorkoutExercise(id: Long): WorkoutExerciseEntity?
+    abstract suspend fun getWorkoutExercise(id: Long): WorkoutExerciseEntity?
 
     @Query("SELECT * FROM workout_exercises WHERE workoutId = :workoutId ORDER BY position, id")
-    suspend fun getWorkoutExercises(workoutId: Long): List<WorkoutExerciseEntity>
+    abstract suspend fun getWorkoutExercises(workoutId: Long): List<WorkoutExerciseEntity>
 
     @Query("DELETE FROM workout_exercises WHERE id = :id")
-    suspend fun deleteWorkoutExercise(id: Long)
+    abstract suspend fun deleteWorkoutExercise(id: Long)
 
     @Query("UPDATE workout_exercises SET position = :position WHERE id = :id")
-    suspend fun setExercisePosition(id: Long, position: Int)
+    abstract suspend fun setExercisePosition(id: Long, position: Int)
 
     @Query("SELECT * FROM sets WHERE workoutExerciseId = :workoutExerciseId ORDER BY position, id")
-    suspend fun getSetsOfCard(workoutExerciseId: Long): List<SetEntity>
+    abstract suspend fun getSetsOfCard(workoutExerciseId: Long): List<SetEntity>
 
     @Query("DELETE FROM sets WHERE id = :id")
-    suspend fun deleteSet(id: Long)
+    abstract suspend fun deleteSet(id: Long)
 
     @Query("UPDATE sets SET position = :position WHERE id = :id")
-    suspend fun setSetPosition(id: Long, position: Int)
+    abstract suspend fun setSetPosition(id: Long, position: Int)
 
     @Update
-    suspend fun updateSet(set: SetEntity)
+    abstract suspend fun updateSet(set: SetEntity)
 
     @Query("SELECT * FROM exercise_columns WHERE exerciseId = :exerciseId ORDER BY position")
-    suspend fun getColumns(exerciseId: Long): List<ExerciseColumnEntity>
+    abstract suspend fun getColumns(exerciseId: Long): List<ExerciseColumnEntity>
 
     /**
      * The sets, in position order, of the exercise's card in the most recent finished
@@ -188,5 +184,18 @@ interface WorkoutDao {
         ORDER BY position, id
         """,
     )
-    suspend fun getPreviousSets(exerciseId: Long, excludeWorkoutId: Long): List<SetEntity>
+    abstract suspend fun getPreviousSets(exerciseId: Long, excludeWorkoutId: Long): List<SetEntity>
+
+    /**
+     * The whole detail of a workout in one consistent snapshot: the workout with its
+     * cards and sets, plus, for an active workout, each exercise's previous sets.
+     */
+    @Transaction
+    open suspend fun loadWorkoutSnapshot(workoutId: Long): WorkoutSnapshot? {
+        val row = getWorkoutWithExercises(workoutId) ?: return null
+        if (row.workout.finishedAt != null) return WorkoutSnapshot(row, emptyMap())
+        val previous = row.exercises.map { it.workoutExercise.exerciseId }.distinct()
+            .associateWith { getPreviousSets(it, workoutId) }
+        return WorkoutSnapshot(row, previous)
+    }
 }

@@ -45,13 +45,11 @@ class WorkoutRepository(
     suspend fun getWorkout(workoutId: Long): WorkoutDetail? =
         loadWorkout(workoutId)
 
-    /** The one loader behind [observeWorkout] and [getWorkout]; fills placeholders for an active workout. */
-    private suspend fun loadWorkout(workoutId: Long): WorkoutDetail? = db.withTransaction {
-        val row = dao.getWorkoutWithExercises(workoutId) ?: return@withTransaction null
-        if (row.workout.finishedAt != null) return@withTransaction row.toModel()
-        val placeholders = row.exercises.map { it.workoutExercise.exerciseId }.distinct()
-            .associateWith { dao.getPreviousSets(it, workoutId).map { s -> s.values() } }
-        row.toModel(placeholders)
+    /** The one loader behind [observeWorkout] and [getWorkout]; one consistent snapshot. */
+    private suspend fun loadWorkout(workoutId: Long): WorkoutDetail? {
+        val snap = dao.loadWorkoutSnapshot(workoutId) ?: return null
+        if (snap.workout.workout.finishedAt != null) return snap.workout.toModel()
+        return snap.workout.toModel(snap.previousSets.mapValues { (_, sets) -> sets.map { it.values() } })
     }
 
     /**
@@ -136,16 +134,21 @@ class WorkoutRepository(
      * Unticking keeps the values.
      */
     suspend fun setDone(setId: Long, done: Boolean): Boolean = db.withTransaction {
+        val set = dao.getSet(setId) ?: return@withTransaction false
         if (!done) {
             dao.setDone(setId, false, null)
             return@withTransaction true
         }
-        val set = dao.getSet(setId) ?: return@withTransaction false
+        if (set.done) return@withTransaction true
         val card = dao.getWorkoutExercise(set.workoutExerciseId) ?: return@withTransaction false
+        val active = dao.getWorkout(card.workoutId)?.finishedAt == null
         val columns = dao.getColumns(card.exerciseId).map { it.field }
         val ordinal = dao.getSetsOfCard(card.id).indexOfFirst { it.id == setId }
-        val placeholder = dao.getPreviousSets(card.exerciseId, card.workoutId)
-            .getOrNull(ordinal)?.values()
+        val placeholder = if (active) {
+            dao.getPreviousSets(card.exerciseId, card.workoutId).getOrNull(ordinal)?.values()
+        } else {
+            null
+        }
         var filled = set
         for (field in columns) {
             if (filled.values()[field] == null) {
