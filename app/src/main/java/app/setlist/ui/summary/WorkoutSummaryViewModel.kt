@@ -18,9 +18,6 @@ import app.setlist.data.model.WorkoutDetail
 import app.setlist.ui.progress.formatKind
 import app.setlist.ui.progress.recordKind
 import app.setlist.ui.progress.recordLabel
-import app.setlist.ui.progress.formatKind
-import app.setlist.ui.progress.recordKind
-import app.setlist.ui.progress.recordLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow

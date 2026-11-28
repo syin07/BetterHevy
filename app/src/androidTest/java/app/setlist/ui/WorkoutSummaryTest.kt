@@ -1,5 +1,6 @@
 package app.setlist.ui
 
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -44,6 +45,11 @@ import java.util.concurrent.TimeUnit
 /** The summary after finishing a workout (PRD 4.8), reached through the real finish flow. */
 @RunWith(AndroidJUnit4::class)
 class WorkoutSummaryTest {
+    private companion object {
+        const val THREE_BUTTON_OVERLAY = "com.android.internal.systemui.navbar.threebutton"
+        const val GESTURAL_OVERLAY = "com.android.internal.systemui.navbar.gestural"
+    }
+
     @get:Rule
     val compose = createEmptyComposeRule()
 
@@ -54,9 +60,25 @@ class WorkoutSummaryTest {
         TestSupport.resetApp()
     }
 
+    private var threeButtonEnabled = false
+
     @After
     fun resetFontScale() {
         shell("settings put system font_scale 1.0")
+        if (threeButtonEnabled) shell("cmd overlay enable $GESTURAL_OVERLAY")
+    }
+
+    /** Switches this emulator to three-button navigation when the image has the overlay; false if not. */
+    private fun useThreeButtonNavigation(): Boolean {
+        if (THREE_BUTTON_OVERLAY !in shellOutput("cmd overlay list")) return false
+        shell("cmd overlay enable $THREE_BUTTON_OVERLAY")
+        threeButtonEnabled = true
+        return true
+    }
+
+    private fun shellOutput(command: String): String {
+        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
     }
 
     private fun shell(command: String) {
@@ -126,7 +148,8 @@ class WorkoutSummaryTest {
             finishThroughUi()
             compose.onNodeWithTag(TestTags.SUMMARY_NAME).assertTextContains(name)
             compose.onNodeWithText("Workout complete").assertIsDisplayed()
-            // Stored already: read right away through the reader, no queue draining.
+            // The workout was stored before the summary appeared: read it right away through the
+            // repository's reader, with no draining of the write queue first.
             val storedId = finishedId()
             assertTrue(runBlocking { container.workouts.getWorkout(storedId)!!.workout.finishedAt } != null)
             // Finished a moment ago, so under a minute.
@@ -147,9 +170,7 @@ class WorkoutSummaryTest {
                 .assertTextContains(Comparison.line(480.0, 0.0)!!)
             // Done is a real touch target and in view without scrolling.
             compose.onNodeWithTag(TestTags.SUMMARY_DONE).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-            // The workout was stored before the summary appeared (no draining of the queue first).
             assertEquals(1, runBlocking { container.workouts.finishedWorkouts.first().size })
-            assertTrue(runBlocking { container.workouts.getWorkout(id)!!.workout.finishedAt } != null)
         }
     }
 
@@ -279,31 +300,49 @@ class WorkoutSummaryTest {
         }
     }
 
-    private fun doneAboveNavigationBar(scenario: ActivityScenario<MainActivity>) {
+    private fun navigationBarInset(scenario: ActivityScenario<MainActivity>): Int {
         var inset = 0
         scenario.onActivity {
             inset = ViewCompat.getRootWindowInsets(it.window.decorView)
                 ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
         }
+        return inset
+    }
+
+    /**
+     * Done sits above the navigation bar and no more than 24 dp above it (a doubled inset
+     * would fail). With three-button navigation the inset must be greater than zero, so
+     * the check cannot pass vacuously.
+     */
+    private fun doneAboveNavigationBar(scenario: ActivityScenario<MainActivity>, threeButton: Boolean) {
+        if (threeButton) compose.waitUntil(15_000) { navigationBarInset(scenario) > 0 }
+        val inset = navigationBarInset(scenario)
+        if (threeButton) assertTrue("navigation bar inset must be > 0", inset > 0)
+        var density = 1f
+        scenario.onActivity { density = it.resources.displayMetrics.density }
         val rootHeight = compose.onRoot().fetchSemanticsNode().boundsInRoot.height
         val done = compose.onNodeWithTag(TestTags.SUMMARY_DONE).fetchSemanticsNode().boundsInRoot
+        val line = rootHeight - inset
+        assertTrue("Done bottom ${done.bottom} must be above $line", done.bottom <= line + 0.5f)
         assertTrue(
-            "Done bottom ${done.bottom} must be above ${rootHeight - inset}",
-            done.bottom <= rootHeight - inset + 0.5f,
+            "Done bottom ${done.bottom} must be within 24 dp of $line",
+            done.bottom >= line - 24 * density - 0.5f,
         )
     }
 
     @Test
     fun doneIsAboveTheNavigationBar() {
+        val threeButton = useThreeButtonNavigation()
         lifting()
         launch { scenario ->
             finishThroughUi()
-            doneAboveNavigationBar(scenario)
+            doneAboveNavigationBar(scenario, threeButton)
         }
     }
 
     @Test
     fun doneIsAboveTheNavigationBarAt130PercentFontScale() {
+        val threeButton = useThreeButtonNavigation()
         shell("settings put system font_scale 1.3")
         lifting()
         launch { scenario ->
@@ -313,7 +352,7 @@ class WorkoutSummaryTest {
                 scale > 1.29f
             }
             finishThroughUi()
-            doneAboveNavigationBar(scenario)
+            doneAboveNavigationBar(scenario, threeButton)
         }
     }
 
@@ -375,12 +414,16 @@ class WorkoutSummaryTest {
 
     @Test
     fun aDistanceBehindAnExerciseWithoutADistanceColumnIsNotCounted() {
-        seedActive("Running", FieldType.DISTANCE to 5000.0, FieldType.DURATION to 1500.0)
+        val id = seedActive("Running", FieldType.DISTANCE to 5000.0, FieldType.DURATION to 1500.0)
         runBlocking {
             container.writes.run {
                 container.exercises.setColumns(exerciseId("Running"), listOf(FieldType.DURATION, FieldType.SPEED))
             }
         }
+        // The stored set still has its distance: the test proves the column rule, not a cleared value.
+        val card = runBlocking { container.workouts.getWorkout(id)!!.exercises.single() }
+        assertTrue(FieldType.DISTANCE !in card.columns)
+        assertEquals(5000.0, card.sets.single().values.distanceM!!, 0.0)
         launch {
             finishThroughUi()
             assertTrue(!exists(TestTags.SUMMARY_DISTANCE))
