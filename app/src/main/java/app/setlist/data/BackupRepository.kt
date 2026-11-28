@@ -72,7 +72,8 @@ class BackupRepository(private val db: SetlistDatabase, private val clock: Clock
     }
 
     private fun readTable(sdb: SupportSQLiteDatabase, table: BackupFormat.Table): JsonArray {
-        val sql = "SELECT ${table.columnNames.joinToString(",") { "\"$it\"" }} FROM \"${table.name}\" " +
+        val where = if (table.name == "settings") " WHERE \"key\" NOT IN ($LOCAL_KEYS_SQL)" else ""
+        val sql = "SELECT ${table.columnNames.joinToString(",") { "\"$it\"" }} FROM \"${table.name}\"$where " +
             "ORDER BY ${table.primaryKey.joinToString(",") { "\"$it\"" }}"
         val rows = ArrayList<JsonElement>()
         sdb.query(sql).use { c ->
@@ -113,12 +114,21 @@ class BackupRepository(private val db: SetlistDatabase, private val clock: Clock
         return try {
             db.withTransaction {
                 val sdb = db.openHelper.writableDatabase
+                // This phone's own device-local settings survive the replacement.
+                val local = ArrayList<Array<Any?>>()
+                sdb.query("SELECT \"key\", \"value\" FROM settings WHERE \"key\" IN ($LOCAL_KEYS_SQL)").use { c ->
+                    while (c.moveToNext()) local.add(arrayOf(c.getString(0), c.getString(1)))
+                }
                 for (name in BackupFormat.DELETE_ORDER) sdb.execSQL("DELETE FROM \"$name\"")
                 for (table in BackupFormat.TABLES) {
                     val sql = "INSERT INTO \"${table.name}\" (${table.columnNames.joinToString(",") { "\"$it\"" }}) " +
                         "VALUES (${table.columnNames.joinToString(",") { "?" }})"
-                    for (row in data.rows.getValue(table.name)) sdb.execSQL(sql, row)
+                    for (row in data.rows.getValue(table.name)) {
+                        if (table.name == "settings" && row[0] in DEVICE_LOCAL_KEYS) continue
+                        sdb.execSQL(sql, row)
+                    }
                 }
+                for (row in local) sdb.execSQL("INSERT INTO settings (\"key\", \"value\") VALUES (?, ?)", row)
             }
             ImportResult.Success(data.rows.getValue("workouts").size, data.rows.getValue("exercises").size)
         } catch (e: CancellationException) {
@@ -310,6 +320,7 @@ class BackupRepository(private val db: SetlistDatabase, private val clock: Clock
     }
 
     companion object {
+        private val LOCAL_KEYS_SQL = DEVICE_LOCAL_KEYS.joinToString(",") { "'$it'" }
         const val FORMAT = "setlist-backup"
         const val VERSION = 1
         private const val MAX_BYTES = 32L * 1024 * 1024

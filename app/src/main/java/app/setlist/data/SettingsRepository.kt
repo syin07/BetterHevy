@@ -37,12 +37,25 @@ object SettingsKeys {
     /** "0" when the skip-day notification is switched off. Absent means on (PRD 4.8). */
     const val SKIP_DAY_ENABLED = "skip_day_enabled"
 
+    /** "0" when celebrations are switched off. Absent means on (PRD 4.8). */
+    const val CELEBRATIONS_ENABLED = "celebrations_enabled"
+
     /** ISO local date (yyyy-MM-dd) on which the skip-day notification was last posted. */
     const val SKIP_DAY_LAST_POSTED = "skip_day_last_posted"
 
     /** ISO local date on which the 20:00 skip-day decision was last made (post or not). */
     const val SKIP_DAY_LAST_EVALUATED = "skip_day_last_evaluated"
 }
+
+/**
+ * Keys that describe this phone, not the user's data. They are left out of a backup, ignored
+ * when a file contains them, and kept as they are on this phone by an import.
+ */
+val DEVICE_LOCAL_KEYS: Set<String> = setOf(
+    SettingsKeys.SKIP_DAY_LAST_POSTED,
+    SettingsKeys.SKIP_DAY_LAST_EVALUATED,
+    SettingsKeys.NOTIFICATION_PERMISSION_ASKED,
+)
 
 /**
  * Key-value settings stored in the database, so they are covered by the same
@@ -82,6 +95,16 @@ class SettingsRepository(private val dao: SettingsDao) {
 
     suspend fun setSkipDayEnabled(enabled: Boolean) =
         put(SettingsKeys.SKIP_DAY_ENABLED, if (enabled) "1" else "0")
+
+    // Celebrations (PRD 4.8).
+
+    val celebrationsEnabled: Flow<Boolean> =
+        dao.observe(SettingsKeys.CELEBRATIONS_ENABLED).map { it != "0" }.distinctUntilChanged()
+
+    suspend fun celebrationsEnabled(): Boolean = dao.get(SettingsKeys.CELEBRATIONS_ENABLED) != "0"
+
+    suspend fun setCelebrationsEnabled(enabled: Boolean) =
+        put(SettingsKeys.CELEBRATIONS_ENABLED, if (enabled) "1" else "0")
 
     /** The local date of the last skip-day notification, or null if none yet. */
     suspend fun skipDayLastPosted(): LocalDate? =
