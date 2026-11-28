@@ -99,3 +99,20 @@ data class ProgressSetRow(
     val inclinePct: Double?,
     val rpe: Double?,
 )
+
+/** One completed set of an exercise with what is needed to order it in the exercise's history. */
+data class RecordSetRow(
+    val id: Long,
+    val prType: String?,
+    val workoutId: Long,
+    val startedAt: Long,
+    val finishedAt: Long?,
+    val cardPosition: Int,
+    val setPosition: Int,
+    val completedAt: Long?,
+    val weightKg: Double?,
+    val reps: Int?,
+    val distanceM: Double?,
+    val durationS: Double?,
+    val speedMps: Double?,
+)

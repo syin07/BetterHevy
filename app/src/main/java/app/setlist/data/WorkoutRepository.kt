@@ -29,6 +29,7 @@ class WorkoutRepository(
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
 ) {
     private val dao = db.workoutDao()
+    private val records = RecordsUpdater(db)
 
     /** The workout in progress, or null. At most one exists. */
     val activeWorkout: Flow<Workout?> =
@@ -120,12 +121,16 @@ class WorkoutRepository(
      */
     suspend fun setField(setId: Long, field: FieldType, value: Double?) = db.withTransaction {
         if (field !in AUTO_FIELDS) {
+            val set = dao.getSet(setId) ?: return@withTransaction
             when (field) {
                 FieldType.WEIGHT -> dao.setWeightKg(setId, value)
                 FieldType.REPS -> dao.setReps(setId, value?.toInt())
                 FieldType.INCLINE -> dao.setInclinePct(setId, value)
                 FieldType.RPE -> dao.setRpe(setId, value)
                 else -> Unit
+            }
+            if (set.done && (field == FieldType.WEIGHT || field == FieldType.REPS)) {
+                recomputeRecordsOfCard(set.workoutExerciseId)
             }
             return@withTransaction
         }
@@ -134,6 +139,7 @@ class WorkoutRepository(
         val columns = dao.getColumns(card.exerciseId).map { it.field }
         val result = AutoCalc.applyEdit(set.values(), set.autoMask, columns, field, value)
         dao.updateSet(set.withResult(result))
+        if (set.done) records.recompute(card.exerciseId)
     }
 
     private fun SetEntity.withResult(r: AutoCalc.Result): SetEntity = copy(
@@ -157,6 +163,8 @@ class WorkoutRepository(
         val set = dao.getSet(setId) ?: return@withTransaction false
         if (!done) {
             dao.setDone(setId, false, null)
+            dao.setPrType(setId, null)
+            recomputeRecordsOfCard(set.workoutExerciseId)
             return@withTransaction true
         }
         if (set.done) return@withTransaction true
@@ -194,6 +202,7 @@ class WorkoutRepository(
         }
         if (columns.all { result.values()[it] == null }) return@withTransaction false
         dao.updateSet(result.copy(done = true, completedAt = clock.nowMillis()))
+        records.recompute(card.exerciseId)
         true
     }
 
@@ -220,6 +229,7 @@ class WorkoutRepository(
         val card = dao.getWorkoutExercise(workoutExerciseId) ?: return@withTransaction
         dao.deleteWorkoutExercise(workoutExerciseId)
         renumberCards(card.workoutId)
+        records.recompute(card.exerciseId)
     }
 
     /**
@@ -231,6 +241,8 @@ class WorkoutRepository(
         if (fromIndex !in cards.indices || toIndex !in cards.indices) return@withTransaction
         cards.add(toIndex, cards.removeAt(fromIndex))
         cards.forEachIndexed { i, c -> if (c.position != i) dao.setExercisePosition(c.id, i) }
+        // Card position breaks ties between the same exercise's sets in one workout.
+        cards.map { it.exerciseId }.distinct().forEach { records.recompute(it) }
     }
 
     /** Deletes the row; remaining rows of that card get positions 0..n-1. */
@@ -240,6 +252,7 @@ class WorkoutRepository(
         dao.getSetsOfCard(set.workoutExerciseId).forEachIndexed { i, s ->
             if (s.position != i) dao.setSetPosition(s.id, i)
         }
+        if (set.done) recomputeRecordsOfCard(set.workoutExerciseId)
     }
 
     private suspend fun renumberCards(workoutId: Long) {
@@ -260,15 +273,21 @@ class WorkoutRepository(
      */
     suspend fun finishWorkout(workoutId: Long): FinishResult = db.withTransaction {
         if (dao.countDoneSets(workoutId) == 0) return@withTransaction FinishResult.NoCompletedSets
+        val exerciseIds = dao.getWorkoutExercises(workoutId).map { it.exerciseId }.distinct()
         val discarded = dao.countOpenSets(workoutId)
         dao.deleteOpenSets(workoutId)
         dao.deleteExercisesWithoutSets(workoutId)
         dao.setFinishedAt(workoutId, clock.nowMillis())
+        exerciseIds.forEach { records.recompute(it) }
         FinishResult.Finished(workoutId, discarded)
     }
 
     /** Deletes a workout entirely, with its exercises and sets. */
-    suspend fun deleteWorkout(workoutId: Long) = dao.deleteWorkout(workoutId)
+    suspend fun deleteWorkout(workoutId: Long) = db.withTransaction {
+        val exerciseIds = dao.getWorkoutExercises(workoutId).map { it.exerciseId }.distinct()
+        dao.deleteWorkout(workoutId)
+        exerciseIds.forEach { records.recompute(it) }
+    }
 
     /**
      * Starts a workout from a routine: named after it, routineId set, one card per
@@ -308,12 +327,19 @@ class WorkoutRepository(
             val workout = dao.getWorkout(workoutId) ?: return@withTransaction false
             if (workout.finishedAt == null) return@withTransaction false
             dao.setTimes(workoutId, startedAt, finishedAt)
+            dao.getWorkoutExercises(workoutId).map { it.exerciseId }.distinct()
+                .forEach { records.recompute(it) }
             true
         }
 
     /** The most recently started finished workout, or null. */
     val lastFinishedWorkout: Flow<WorkoutSummary?> =
         dao.observeLastFinished().map { it?.toModel() }.distinctUntilChanged()
+
+    private suspend fun recomputeRecordsOfCard(workoutExerciseId: Long) {
+        val card = dao.getWorkoutExercise(workoutExerciseId) ?: return
+        records.recompute(card.exerciseId)
+    }
 
     private companion object {
         /** Fields that take part in auto-calculation (PACE is a view of SPEED). */
