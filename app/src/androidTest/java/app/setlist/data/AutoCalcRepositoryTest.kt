@@ -3,6 +3,7 @@ package app.setlist.data
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.setlist.FakeClock
 import app.setlist.TestSupport
+import app.setlist.core.BuiltInExercises
 import app.setlist.core.Category
 import app.setlist.core.DistanceUnit
 import app.setlist.core.FieldType
@@ -20,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -147,9 +149,7 @@ class AutoCalcRepositoryTest {
         workouts.setDone(s0, true)
         clock.advanceSeconds(3600)
         workouts.finishWorkout(w0)
-        // The calculated speed was stored on the finished set; clear the speed to model
-        // a placeholder with distance and duration only.
-        dao.updateSet(set(s0).copy(speedMps = null, autoMask = 0))
+        assertEquals(speedBit, set(s0).autoMask)
 
         clock.advanceSeconds(3600)
         val id = newSet()
@@ -158,6 +158,50 @@ class AutoCalcRepositoryTest {
         assertEquals(1000.0, s.distanceM!!, 0.0)
         assertEquals(250.0, s.durationS!!, 0.0)
         assertEquals(4.0, s.speedMps!!, 1e-12)
+        assertEquals(speedBit, s.autoMask)
+    }
+
+    @Test
+    fun tickFillDoesNotCopyACalculatedPlaceholderValue() = runBlocking {
+        val w0 = workouts.startWorkout()
+        val c0 = workouts.addExercise(w0, run, emptySets = 1)
+        val s0 = dao.getSetsOfCard(c0).single().id
+        workouts.setField(s0, DISTANCE, 1000.0)
+        workouts.setField(s0, DURATION, 300.0)
+        workouts.setDone(s0, true)
+        clock.advanceSeconds(3600)
+        workouts.finishWorkout(w0)
+
+        clock.advanceSeconds(3600)
+        val id = newSet()
+        workouts.setField(id, DISTANCE, 2000.0)
+        assertEquals(true, workouts.setDone(id, true))
+        val s = set(id)
+        assertEquals(2000.0, s.distanceM!!, 0.0)
+        assertEquals(300.0, s.durationS!!, 0.0)
+        assertEquals(2000.0 / 300.0, s.speedMps!!, 1e-12)
+        assertEquals(speedBit, s.autoMask)
+    }
+
+    @Test
+    fun tickFillOfEmptyRowAgainstCalculatedPlaceholder() = runBlocking {
+        val w0 = workouts.startWorkout()
+        val c0 = workouts.addExercise(w0, run, emptySets = 1)
+        val s0 = dao.getSetsOfCard(c0).single().id
+        workouts.setField(s0, DISTANCE, 1000.0)
+        workouts.setField(s0, DURATION, 300.0)
+        workouts.setDone(s0, true)
+        clock.advanceSeconds(3600)
+        workouts.finishWorkout(w0)
+        val prevSpeed = set(s0).speedMps!!
+
+        clock.advanceSeconds(3600)
+        val id = newSet()
+        assertEquals(true, workouts.setDone(id, true))
+        val s = set(id)
+        assertEquals(1000.0, s.distanceM!!, 0.0)
+        assertEquals(300.0, s.durationS!!, 0.0)
+        assertEquals(prevSpeed, s.speedMps!!, 1e-12)
         assertEquals(speedBit, s.autoMask)
     }
 
@@ -283,5 +327,32 @@ class AutoCalcRepositoryTest {
         check("Push-up", Category.CHEST, listOf(REPS))
         check("Bench Press", Category.CHEST, listOf(WEIGHT, REPS))
         check("Squat", Category.LEGS, listOf(WEIGHT, REPS))
+        for (b in BuiltInExercises.ALL) {
+            assertEquals(b.name, b.columns, exercises.findByName(b.name)!!.columns)
+            assertTrue(
+                b.name,
+                b.columns in listOf(
+                    BuiltInExercises.STRENGTH,
+                    BuiltInExercises.BODYWEIGHT,
+                    BuiltInExercises.RUN,
+                    BuiltInExercises.DISTANCE_TIME,
+                    BuiltInExercises.TIMED_HOLD,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun onAppStartInitialisesUnits() = runBlocking {
+        val other = TestSupport.inMemoryDatabase()
+        try {
+            val container = app.setlist.AppContainer(TestSupport.app, database = other)
+            container.onAppStart()
+            container.writes.drain()
+            assertTrue(container.settings.get(SettingsKeys.WEIGHT_UNIT) != null)
+            assertTrue(container.settings.get(SettingsKeys.DISTANCE_UNIT) != null)
+        } finally {
+            other.close()
+        }
     }
 }

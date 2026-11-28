@@ -45,7 +45,7 @@ class AppContainer(
     fun onAppStart() {
         workoutNotifier.start()
         // Through the queue, so the library is in place before any user write runs.
-        writes.post { exercises.seedBuiltInsIfNeeded() }
         writes.post { settings.initialiseUnitsIfNeeded(Locale.getDefault().country) }
+        writes.post { exercises.seedBuiltInsIfNeeded() }
     }
 }

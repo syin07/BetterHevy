@@ -165,7 +165,7 @@ class WorkoutRepository(
         val columns = dao.getColumns(card.exerciseId).map { it.field }
         val ordinal = dao.getSetsOfCard(card.id).indexOfFirst { it.id == setId }
         val placeholder = if (active) {
-            dao.getPreviousSets(card.exerciseId, card.workoutId).getOrNull(ordinal)?.values()
+            dao.getPreviousSets(card.exerciseId, card.workoutId).getOrNull(ordinal)
         } else {
             null
         }
@@ -173,7 +173,9 @@ class WorkoutRepository(
         var mask = set.autoMask
         for (field in columns) {
             if (filled.values()[field] == null) {
-                val fill = placeholder?.get(field)
+                // A quantity the previous row calculated is not copied; it is derived below.
+                val calculatedThere = placeholder != null && AutoCalc.isAuto(placeholder.autoMask, field)
+                val fill = if (calculatedThere) null else placeholder?.values()?.get(field)
                 filled = filled.withField(field, fill)
                 // A value filled from the placeholder counts as typed.
                 if (fill != null && field in AUTO_FIELDS) mask = mask and autoBit(field).inv()

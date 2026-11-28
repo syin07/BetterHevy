@@ -46,6 +46,8 @@ object AutoCalc {
         var v = values
         var mask = autoMask and trioMask
         val speedVisible = FieldType.SPEED in columns || FieldType.PACE in columns
+        // Typed negative or non-finite values count as absent. Accepted, because
+        // FieldCodec.parse never produces such values.
         val typed = trio.filter { usable(v[it]) && (mask and bit(it)) == 0 }
 
         if (typed.size == 2) {

@@ -105,8 +105,10 @@ class ExerciseRepository(
     }
 
     /**
-     * Replaces the columns in one transaction. Never touches the sets table. Does nothing
-     * if the exercise does not exist.
+     * Replaces the columns in one transaction. Calculated values (distance, duration,
+     * speed) of this exercise's sets in the workout in progress are re-derived for the new
+     * columns; typed values and finished workouts are never changed. Does nothing if the
+     * exercise does not exist.
      */
     suspend fun setColumns(id: Long, columns: List<FieldType>) {
         require(columns.size in FieldType.MIN_COLUMNS..FieldType.MAX_COLUMNS) { "1 to 5 columns" }
