@@ -342,11 +342,14 @@ class CelebrationsUiTest {
         seedEarlier(60.0, 5.0)
         seedActive(70.0)
         launch {
-            compose.mainClock.autoAdvance = false
-            // Both taps land before the screen has seen the first one.
-            tick(0)
-            tick(0)
-            compose.mainClock.autoAdvance = true
+            // Both taps run in one main-thread step, so the second cannot see the first one's
+            // result: the same state a real double tap on a slow frame would see.
+            val click = compose.onNodeWithTag(TestTags.setDone(0, 0)).fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!
+            compose.runOnUiThread {
+                click()
+                click()
+            }
             waitConfetti(1)
             compose.waitForTag(badge(0))
             settle()

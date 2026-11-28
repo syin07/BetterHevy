@@ -240,6 +240,7 @@ class ActiveWorkoutViewModel(
     fun discardWorkout() {
         val workoutId = activeWorkoutId() ?: return
         _finishPrompt.value = null
+        pendingCelebrations.clear()
         writes.post {
             workouts.deleteWorkout(workoutId)
             endRest()
@@ -257,7 +258,10 @@ class ActiveWorkoutViewModel(
         writes.post(
             write = {
                 val result = workouts.finishWorkout(workoutId)
-                if (result is FinishResult.Finished) endRest()
+                if (result is FinishResult.Finished) {
+                    pendingCelebrations.clear()
+                    endRest()
+                }
                 result
             },
             then = { if (it is FinishResult.Finished) onFinished() },
