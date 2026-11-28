@@ -225,7 +225,7 @@ class RestTimerUiTest {
         compose.waitForTag(TestTags.REST_DIALOG_PLUS)
         compose.onNodeWithTag(TestTags.REST_DIALOG_PLUS).performClick()
         compose.onNodeWithTag(TestTags.REST_DIALOG_PLUS).performClick()
-        compose.onNodeWithTag(TestTags.REST_DIALOG_VALUE).assertTextEquals("2:00")
+        compose.onNodeWithTag(TestTags.REST_DIALOG_VALUE, useUnmergedTree = true).assertTextEquals("2:00")
         compose.onNodeWithTag(TestTags.REST_DIALOG_SAVE).performClick()
         compose.waitUntilGone(hasTestTag(TestTags.REST_DIALOG_SAVE))
         runBlocking { container.writes.drain() }
