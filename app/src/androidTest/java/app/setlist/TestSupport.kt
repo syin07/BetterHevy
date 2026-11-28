@@ -22,6 +22,8 @@ object TestSupport {
     fun resetApp() = runBlocking {
         val container = app.container
         container.writes.run {
+            // A rest and its alarm from an earlier test must not fire inside this one.
+            container.restTimer.onWorkoutEnded()
             container.database.clearAllTables()
             container.exercises.seedBuiltInsIfNeeded()
             // UI tests must never meet the system permission dialog.

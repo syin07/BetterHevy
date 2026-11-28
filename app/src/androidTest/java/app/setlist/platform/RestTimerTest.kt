@@ -82,6 +82,7 @@ class RestTimerTest {
 
     @After
     fun tearDown() {
+        timer.stop()
         runBlocking { timer.skip() }
         scope.cancel()
         cancelAndWait()
@@ -312,6 +313,85 @@ class RestTimerTest {
         awaitPosted()
         timer.onForeground()
         awaitGone()
+    }
+
+    @Test
+    fun anAdjustmentThatEndsTheRestDoesNotWipeALaterStart() = runBlocking<Unit> {
+        timer.start(90)
+        clock.advanceSeconds(80)
+        timer.adjust(-15) // ends it, inside one critical section
+        timer.start(60)
+        assertEquals(clock.now + 60_000, settings.restCountdown()!!.endsAtMillis)
+        assertTrue(timer.isAlarmScheduled())
+    }
+
+    @Test
+    fun aLateAlarmClearsTheRestWithoutASignal() = runBlocking<Unit> {
+        timer.start(90)
+        clock.advanceSeconds(90 + 31)
+        timer.onElapsed()
+        assertNull(settings.restCountdown())
+        assertEquals(0, vibrations)
+        assertNotPosted()
+    }
+
+    @Test
+    fun anAlarmJustUnderThirtySecondsLateStillSignals() = runBlocking<Unit> {
+        timer.start(90)
+        clock.advanceSeconds(90 + 29)
+        timer.onElapsed()
+        assertEquals(1, vibrations)
+        awaitPosted()
+    }
+
+    @Test
+    fun startingTheAppEndsAStoredRestWhenNoWorkoutIsActive() = runBlocking<Unit> {
+        timer.start(90)
+        workouts.deleteWorkout(workouts.getActiveWorkout()!!.id)
+        timer.onAppStart()
+        val end = System.currentTimeMillis() + 5_000
+        while (settings.restCountdown() != null && System.currentTimeMillis() < end) Thread.sleep(25)
+        assertNull(settings.restCountdown())
+        assertFalse(timer.isAlarmScheduled())
+        assertEquals(0, vibrations)
+        assertNotPosted()
+    }
+
+    @Test
+    fun startingTheAppKeepsARestWhileAWorkoutIsActive() = runBlocking<Unit> {
+        timer.start(90)
+        timer.onAppStart()
+        Thread.sleep(700)
+        assertNotNull(settings.restCountdown())
+        assertTrue(timer.isAlarmScheduled())
+    }
+
+    private class RecordingPlayer : VibratorPlayer {
+        var usage33: Int? = null
+        var audioUsage: Int? = null
+        override fun vibrate(effect: android.os.VibrationEffect, attributes: android.os.VibrationAttributes) {
+            usage33 = attributes.usage
+        }
+        override fun vibrate(effect: android.os.VibrationEffect, attributes: android.media.AudioAttributes) {
+            audioUsage = attributes.usage
+        }
+    }
+
+    @Test
+    fun theLegacyVibrationUsesAlarmUsage() {
+        val player = RecordingPlayer()
+        vibrateAlarm(player, 30)
+        assertEquals(android.media.AudioAttributes.USAGE_ALARM, player.audioUsage)
+        assertNull(player.usage33)
+    }
+
+    @Test
+    fun theApi33VibrationUsesAlarmUsage() {
+        org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 33)
+        val player = RecordingPlayer()
+        vibrateAlarm(player, 33)
+        assertEquals(android.os.VibrationAttributes.USAGE_ALARM, player.usage33)
+        assertNull(player.audioUsage)
     }
 
     private companion object {

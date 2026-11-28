@@ -21,6 +21,7 @@ import app.setlist.platform.AlarmSetter
 import app.setlist.ui.common.TestTags
 import app.setlist.waitForTag
 import app.setlist.waitUntilGone
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -58,6 +59,8 @@ class RestTimerUiTest {
     @Before
     fun setUp() {
         original = app.container
+        // The original container's collector would end this test's rest (no active workout yet).
+        original.restTimer.stop()
         // Same database, but a clock the test moves and an alarm seam that never reaches AlarmManager.
         app.container = AppContainer(
             app,
@@ -86,8 +89,14 @@ class RestTimerUiTest {
 
     @After
     fun tearDown() {
-        runBlocking { container.restTimer.skip() }
-        app.container = original
+        val mine = container
+        try {
+            runBlocking { mine.restTimer.skip() }
+        } finally {
+            mine.appScope.cancel()
+            app.container = original
+            original.restTimer.onAppStart()
+        }
     }
 
     private fun openWorkout() {
