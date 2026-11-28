@@ -38,3 +38,9 @@ data class WorkoutSummaryRow(
     val exerciseCount: Int,
     val prCount: Int,
 )
+
+/** A workout's detail plus, per exercise, the previous finished workout's sets (active workouts only). */
+data class WorkoutSnapshot(
+    val workout: WorkoutWithExercises,
+    val previousSets: Map<Long, List<SetEntity>>,
+)

@@ -23,6 +23,8 @@ data class WorkoutSet(
     val values: SetValues,
     val autoMask: Int,
     val prType: String?,
+    /** Same-numbered set of the last finished workout with this exercise; active workouts only. */
+    val placeholder: SetValues? = null,
 )
 
 data class WorkoutExercise(
