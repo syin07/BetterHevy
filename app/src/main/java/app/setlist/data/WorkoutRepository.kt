@@ -315,8 +315,6 @@ class WorkoutRepository(
     val lastFinishedWorkout: Flow<WorkoutSummary?> =
         dao.observeLastFinished().map { it?.toModel() }.distinctUntilChanged()
 
-        dao.observeLastFinished().map { it?.toModel() }
-
     private companion object {
         /** Fields that take part in auto-calculation (PACE is a view of SPEED). */
         val AUTO_FIELDS = setOf(FieldType.DISTANCE, FieldType.DURATION, FieldType.SPEED, FieldType.PACE)
