@@ -30,7 +30,16 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // Recovers a swiped-away notification or a permission granted in system Settings.
-        (applicationContext as SetlistApp).container.workoutNotifier.refresh()
+        val app = applicationContext as SetlistApp
+        app.activityResumed = true
+        app.container.workoutNotifier.refresh()
+        // A "Rest over" notification is no use once the app is in front.
+        app.container.restTimer.onForeground()
+    }
+
+    override fun onPause() {
+        (applicationContext as SetlistApp).activityResumed = false
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {

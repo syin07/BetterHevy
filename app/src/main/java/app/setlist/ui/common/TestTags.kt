@@ -126,6 +126,24 @@ object TestTags {
     const val MENU_MOVE_DOWN = "menu_move_down"
     const val MENU_REMOVE_EXERCISE = "menu_remove_exercise"
 
+    // Rest timer (SAN-187).
+    const val REST_BAR = "rest_bar"
+    const val REST_TIME = "rest_time"
+    const val REST_PROGRESS = "rest_progress"
+    const val REST_MINUS = "rest_minus"
+    const val REST_PLUS = "rest_plus"
+    const val REST_SKIP = "rest_skip"
+    const val MENU_REST_TIME = "menu_rest_time"
+    const val REST_DIALOG = "rest_dialog"
+    const val REST_DIALOG_DEFAULT = "rest_dialog_default"
+    const val REST_DIALOG_OFF = "rest_dialog_off"
+    const val REST_DIALOG_TIME = "rest_dialog_time"
+    const val REST_DIALOG_VALUE = "rest_dialog_value"
+    const val REST_DIALOG_MINUS = "rest_dialog_minus"
+    const val REST_DIALOG_PLUS = "rest_dialog_plus"
+    const val REST_DIALOG_SAVE = "rest_dialog_save"
+    const val REST_DIALOG_CANCEL = "rest_dialog_cancel"
+
     fun exerciseTitle(exerciseIndex: Int) = "exercise_title_$exerciseIndex"
 
     fun exerciseMenu(exerciseIndex: Int) = "exercise_menu_$exerciseIndex"

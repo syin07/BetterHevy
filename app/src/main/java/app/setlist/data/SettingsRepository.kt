@@ -3,6 +3,7 @@ package app.setlist.data
 import app.setlist.data.db.SettingEntity
 import app.setlist.data.db.SettingsDao
 import app.setlist.core.DistanceUnit
+import app.setlist.core.RestCountdown
 import app.setlist.core.UnitPrefs
 import app.setlist.core.WeightUnit
 import kotlinx.coroutines.flow.Flow
@@ -55,6 +56,8 @@ val DEVICE_LOCAL_KEYS: Set<String> = setOf(
     SettingsKeys.SKIP_DAY_LAST_POSTED,
     SettingsKeys.SKIP_DAY_LAST_EVALUATED,
     SettingsKeys.NOTIFICATION_PERMISSION_ASKED,
+    SettingsKeys.REST_ENDS_AT,
+    SettingsKeys.REST_TOTAL_SECONDS,
 )
 
 /**
@@ -85,6 +88,33 @@ class SettingsRepository(private val dao: SettingsDao) {
         dao.get(SettingsKeys.NOTIFICATION_PERMISSION_ASKED) != null
 
     suspend fun setNotificationPermissionAsked() = put(SettingsKeys.NOTIFICATION_PERMISSION_ASKED, "1")
+
+    // Running rest countdown (PRD 4.3). Device-local bookkeeping written by RestTimer.
+
+    /** The stored countdown, or null when no rest is running. */
+    suspend fun restCountdown(): RestCountdown? =
+        parseRest(dao.get(SettingsKeys.REST_ENDS_AT), dao.get(SettingsKeys.REST_TOTAL_SECONDS))
+
+    fun observeRestCountdown(): Flow<RestCountdown?> = combine(
+        dao.observe(SettingsKeys.REST_ENDS_AT),
+        dao.observe(SettingsKeys.REST_TOTAL_SECONDS),
+    ) { ends, total -> parseRest(ends, total) }.distinctUntilChanged()
+
+    /** Total first, end time last: the end time is what makes a countdown exist. */
+    suspend fun setRestCountdown(countdown: RestCountdown) {
+        put(SettingsKeys.REST_TOTAL_SECONDS, countdown.totalSeconds.toString())
+        put(SettingsKeys.REST_ENDS_AT, countdown.endsAtMillis.toString())
+    }
+
+    suspend fun clearRestCountdown() {
+        remove(SettingsKeys.REST_ENDS_AT)
+        remove(SettingsKeys.REST_TOTAL_SECONDS)
+    }
+
+    private fun parseRest(ends: String?, total: String?): RestCountdown? {
+        val endsAt = ends?.toLongOrNull() ?: return null
+        return RestCountdown(endsAt, total?.toIntOrNull()?.coerceAtLeast(1) ?: RestCountdown.DEFAULT_TOTAL_SECONDS)
+    }
 
     // Skip-day notification (PRD 4.8).
 
