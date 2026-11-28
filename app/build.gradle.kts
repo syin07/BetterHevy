@@ -1,9 +1,22 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
 }
+
+// Release signing material lives outside the repo, in ~/setlist-release/ (PRD M6):
+// setlist.jks and keystore.properties, created once by scripts/make-keystore.sh.
+// Every release must be signed with this one key, or updates cannot install over
+// the app and keep its data. Neither file is ever committed.
+val releaseDir = File(System.getenv("SETLIST_RELEASE_DIR") ?: "${System.getProperty("user.home")}/setlist-release")
+val keystoreProperties = Properties().apply {
+    val file = File(releaseDir, "keystore.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+val hasReleaseKey = keystoreProperties.getProperty("storeFile") != null
 
 android {
     namespace = "app.setlist"
@@ -18,12 +31,35 @@ android {
         applicationId = "app.setlist"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        // Raise versionCode by one for every release (an update must have a higher
+        // number than the installed app). -Psetlist.versionCode=N overrides it; the
+        // upgrade check uses that to build two versions of the same code.
+        versionCode = (findProperty("setlist.versionCode") as String?)?.toInt() ?: 1
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A test that hangs fails after two minutes instead of holding the shared
         // emulator (and every other worktree's test run) forever.
         testInstrumentationRunnerArguments["timeout_msec"] = "120000"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseKey) {
+                storeFile = File(releaseDir, keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // No code shrinking: the app is small and installed on one phone, and an
+            // unshrunk build behaves exactly like the build the tests run against.
+            isMinifyEnabled = false
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else null
+        }
     }
 
     buildFeatures {
@@ -53,6 +89,15 @@ android {
 
 kotlin {
     jvmToolchain(17)
+}
+
+// A release APK without the release key would be unsigned and could not be installed.
+tasks.matching { it.name == "packageRelease" }.configureEach {
+    val keyPresent = hasReleaseKey
+    val where = releaseDir.path
+    doFirst {
+        check(keyPresent) { "No release key in $where. Run scripts/make-keystore.sh once, then build again." }
+    }
 }
 
 room {
