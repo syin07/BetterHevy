@@ -6,6 +6,16 @@ A personal workout logging app for one Google Pixel phone. It works fully offlin
 - How it is built: [`docs/WORKFLOW.md`](docs/WORKFLOW.md) and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - Where the build stands: [`docs/STATUS.md`](docs/STATUS.md)
 
+## What it does
+
+- Log a workout set by set, with each exercise's own columns (weight, reps, distance, duration, speed, pace, incline, RPE). Last time's values are shown greyed and fill in when you tick a set. Distance, duration and speed work each other out.
+- A rest timer after each ticked set, with a vibration at zero and a notification when the app is in the background.
+- Routines to start from, and Repeat on any past workout.
+- History by month; every past workout can be opened and corrected.
+- Progress: workouts and time per week, and a graph per exercise.
+- Personal records with a badge and a bit of confetti, a weekly streak, a summary after each workout, and a reminder at 20:00 on days without one.
+- Export everything to one file and import it again, on this phone or a new one.
+
 ## Get the app onto the phone
 
 You need this Mac (it already has everything installed) and the Pixel. No programming is involved: you run one command, then move one file to the phone.
@@ -22,7 +32,7 @@ scripts/release.sh
 It must be run from the `main` branch with nothing uncommitted. After a few minutes it prints `release: OK` and the location of the app file, for example:
 
 ```
-Signed app file: /Users/you/setlist-release/Setlist-1.0.190.apk
+Signed app file: /Users/you/setlist-release/Setlist-1.0.125.apk
 ```
 
 The number at the end grows with every version. Use the file it printed in the steps below.
@@ -44,7 +54,7 @@ The first time you run it, it also creates the app's signing key in `~/setlist-r
 3. In Terminal:
 
 ```sh
-~/Library/Android/sdk/platform-tools/adb install -r ~/setlist-release/Setlist-1.0.190.apk
+~/Library/Android/sdk/platform-tools/adb install -r ~/setlist-release/Setlist-1.0.125.apk
 ```
 
 Use the file name that `scripts/release.sh` printed. It prints `Success`. Open **Setlist** from the app list.
