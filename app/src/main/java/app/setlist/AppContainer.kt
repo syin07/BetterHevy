@@ -9,6 +9,9 @@ import app.setlist.data.RoutineRepository
 import app.setlist.data.SettingsRepository
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.db.SetlistDatabase
+import app.setlist.platform.AlarmSetter
+import app.setlist.platform.AndroidAlarmSetter
+import app.setlist.platform.RestTimer
 import app.setlist.platform.SkipDayCheck
 import app.setlist.platform.SkipDayController
 import app.setlist.platform.SkipDayScheduler
@@ -26,6 +29,10 @@ class AppContainer(
     context: Context,
     val database: SetlistDatabase = SetlistDatabase.build(context),
     val clock: Clock = Clock.SYSTEM,
+    /** Tests pass a fake so no real alarm is registered from a test clock. */
+    restAlarms: AlarmSetter = AndroidAlarmSetter(context),
+    /** Tests pass a counter; the default vibrates the phone once. */
+    restVibrate: (() -> Unit)? = null,
 ) {
     /** Lives as long as the process. Use it for work that must outlive a screen. */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -64,8 +71,22 @@ class AppContainer(
         scope = appScope,
     )
 
+    /** The rest countdown after a ticked set (PRD 4.3). */
+    val restTimer = RestTimer(
+        context,
+        settings,
+        workouts,
+        clock,
+        appScope,
+        alarms = restAlarms,
+        isForeground = { (context.applicationContext as? SetlistApp)?.activityResumed == true },
+        canPost = { canPostOverride ?: WorkoutNotifier.defaultCanPost(context) },
+        vibrate = restVibrate ?: RestTimer.defaultVibrate(context),
+    )
+
     fun onAppStart() {
         workoutNotifier.start()
+        restTimer.onAppStart()
         skipDay.onAppStart()
         // Through the queue, so the library is in place before any user write runs.
         writes.post { settings.initialiseUnitsIfNeeded(Locale.getDefault().country) }

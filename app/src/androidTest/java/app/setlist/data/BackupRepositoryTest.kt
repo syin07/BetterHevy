@@ -262,6 +262,8 @@ class BackupRepositoryTest {
         "skip_day_last_posted" to "2026-01-02",
         "skip_day_last_evaluated" to "2026-01-03",
         "notification_permission_asked" to "1",
+        "rest_ends_at" to "1750000090000",
+        "rest_total_seconds" to "90",
     )
 
     private fun setLocal(db: SetlistDatabase, values: Map<String, String>) {
@@ -291,6 +293,8 @@ class BackupRepositoryTest {
             "skip_day_last_posted" to "2027-05-06",
             "skip_day_last_evaluated" to "2027-05-07",
             "notification_permission_asked" to "1",
+            "rest_ends_at" to "1760000000000",
+            "rest_total_seconds" to "120",
         )
         setLocal(target, mine)
         assertTrue(import(targetBackup, edited.toByteArray()) is ImportResult.Success)

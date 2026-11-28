@@ -1,15 +1,19 @@
 package app.setlist.ui.workout
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.setlist.WriteQueue
 import app.setlist.core.FieldType
 import app.setlist.core.UnitPrefs
+import app.setlist.core.effectiveRestSeconds
 import app.setlist.data.ExerciseRepository
 import app.setlist.data.SettingsRepository
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.model.FinishResult
 import app.setlist.data.model.WorkoutDetail
+import app.setlist.platform.RestTimer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,6 +60,7 @@ class ActiveWorkoutViewModel(
     private val writes: WriteQueue,
     private val exercises: ExerciseRepository,
     private val settings: SettingsRepository,
+    private val restTimer: RestTimer,
 ) : ViewModel() {
 
     val state: StateFlow<ActiveWorkoutState> = workouts.activeWorkout
@@ -105,7 +110,40 @@ class ActiveWorkoutViewModel(
     }
 
     fun setDone(setId: Long, done: Boolean) {
-        writes.post { workouts.setDone(setId, done) }
+        // A rest starts only when a set that was open really becomes done.
+        val exerciseId = if (done) exerciseIdOfOpenSet(setId) else null
+        writes.post {
+            val changed = workouts.setDone(setId, done)
+            if (changed && exerciseId != null) startRest(exerciseId)
+        }
+    }
+
+    private fun exerciseIdOfOpenSet(setId: Long): Long? =
+        (state.value as? ActiveWorkoutState.Active)?.detail?.exercises
+            ?.firstOrNull { card -> card.sets.any { it.id == setId && !it.done } }
+            ?.exerciseId
+
+    /** Runs inside the queued write, after the tick has landed. Never fails the tick. */
+    private suspend fun startRest(exerciseId: Long) {
+        try {
+            val exercise = exercises.get(exerciseId) ?: return
+            val seconds = effectiveRestSeconds(exercise.restSeconds, exercise.columns, settings.defaultRestSeconds())
+            if (seconds > 0) restTimer.start(seconds)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("ActiveWorkout", "could not start the rest timer", e)
+        }
+    }
+
+    private suspend fun endRest() {
+        try {
+            restTimer.onWorkoutEnded()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("ActiveWorkout", "could not end the rest timer", e)
+        }
     }
 
     fun requestFinish() {
@@ -152,7 +190,10 @@ class ActiveWorkoutViewModel(
     fun discardWorkout() {
         val workoutId = activeWorkoutId() ?: return
         _finishPrompt.value = null
-        writes.post { workouts.deleteWorkout(workoutId) }
+        writes.post {
+            workouts.deleteWorkout(workoutId)
+            endRest()
+        }
     }
 
     /**
@@ -164,7 +205,11 @@ class ActiveWorkoutViewModel(
         val workoutId = activeWorkoutId() ?: return
         _finishPrompt.value = null
         writes.post(
-            write = { workouts.finishWorkout(workoutId) },
+            write = {
+                val result = workouts.finishWorkout(workoutId)
+                if (result is FinishResult.Finished) endRest()
+                result
+            },
             then = { if (it is FinishResult.Finished) onFinished() },
         )
     }

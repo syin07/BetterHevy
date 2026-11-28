@@ -71,7 +71,7 @@ import app.setlist.ui.common.rememberElapsedSeconds
  */
 @Composable
 fun ActiveWorkoutScreen(onClose: () -> Unit, onAddExercise: () -> Unit, onFinished: () -> Unit) {
-    val vm = appViewModel { ActiveWorkoutViewModel(it.workouts, it.writes, it.exercises, it.settings) }
+    val vm = appViewModel { ActiveWorkoutViewModel(it.workouts, it.writes, it.exercises, it.settings, it.restTimer) }
     val state by vm.state.collectAsStateWithLifecycle()
     val finishPrompt by vm.finishPrompt.collectAsStateWithLifecycle()
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
@@ -311,6 +311,7 @@ internal fun WorkoutContent(
                 },
             )
         },
+        bottomBar = { RestTimerBar() },
     ) { padding ->
         LazyColumn(
             state = listState,

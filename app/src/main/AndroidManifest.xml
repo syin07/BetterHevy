@@ -54,6 +54,10 @@
         <receiver
             android:name=".platform.SkipDayReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".platform.RestTimerReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

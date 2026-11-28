@@ -125,6 +125,7 @@ internal fun ExerciseCard(
                     modifier = Modifier.weight(1f).testTag(TestTags.exerciseTitle(exerciseIndex)),
                 )
                 ExerciseMenu(
+                    exerciseId = exercise.exerciseId,
                     exerciseName = exercise.name,
                     exerciseIndex = exerciseIndex,
                     canMoveUp = exerciseIndex > 0,
