@@ -11,11 +11,16 @@ import app.setlist.core.SetValues
 import app.setlist.core.TotalsSet
 import app.setlist.core.UnitPrefs
 import app.setlist.core.WorkoutTotals
-import app.setlist.core.formatClock
 import app.setlist.core.formatDurationShort
 import app.setlist.data.SettingsRepository
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.model.WorkoutDetail
+import app.setlist.ui.progress.formatKind
+import app.setlist.ui.progress.recordKind
+import app.setlist.ui.progress.recordLabel
+import app.setlist.ui.progress.formatKind
+import app.setlist.ui.progress.recordKind
+import app.setlist.ui.progress.recordLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -66,7 +71,7 @@ internal fun build(detail: WorkoutDetail, units: UnitPrefs): SummaryData {
         card.sets.filter { it.done }.mapNotNull { set ->
             val type = set.prType?.let { n -> RecordType.entries.firstOrNull { it.name == n } }
                 ?: return@mapNotNull null
-            recordLine(card.name, type, set.values, units)
+            recordLine(card.name, type, set.values, card.columns, units)
         }
     }
     return SummaryData(
@@ -74,28 +79,39 @@ internal fun build(detail: WorkoutDetail, units: UnitPrefs): SummaryData {
         duration = formatDurationShort(((w.finishedAt ?: w.startedAt) - w.startedAt) / 1000),
         sets = totals.setsCompleted,
         volume = totals.volumeKg.takeIf { it > 0.0 }?.let {
-            FieldCodec.format(FieldType.WEIGHT, it, units) + " " + units.weight.symbol
+            groupThousands(FieldCodec.format(FieldType.WEIGHT, it, units)) + " " + units.weight.symbol
         },
         distance = totals.distanceM.takeIf { it > 0.0 }?.let {
-            FieldCodec.format(FieldType.DISTANCE, it, units) + " " + units.distance.symbol
+            groupThousands(FieldCodec.format(FieldType.DISTANCE, it, units)) + " " + units.distance.symbol
         },
         records = records,
         comparison = Comparison.line(totals.volumeKg, totals.distanceM),
     )
 }
 
-internal fun recordLine(exercise: String, type: RecordType, values: SetValues, units: UnitPrefs): String {
-    val label = type.label.replaceFirstChar { it.lowercase() }
+/** Inserts "," between thousands in the integer part of a formatted number ("12345.5" gives "12,345.5"). */
+internal fun groupThousands(text: String): String {
+    val dot = text.indexOf('.').let { if (it < 0) text.length else it }
+    val int = text.substring(0, dot)
+    val digitsStart = if (int.startsWith("-")) 1 else 0
+    val digits = int.substring(digitsStart)
+    val grouped = digits.reversed().chunked(3).joinToString(",").reversed()
+    return int.substring(0, digitsStart) + grouped + text.substring(dot)
+}
+
+internal fun recordLine(
+    exercise: String,
+    type: RecordType,
+    values: SetValues,
+    columns: List<FieldType>,
+    units: UnitPrefs,
+): String {
+    val label = recordLabel(type, columns).replaceFirstChar { it.lowercase() }
     val v = Records.bests(listOf(values))[type] ?: return "$exercise: $label"
     val text = when (type) {
-        RecordType.HEAVIEST_WEIGHT, RecordType.BEST_1RM ->
-            FieldCodec.format(FieldType.WEIGHT, v, units) + " " + units.weight.symbol
         RecordType.MOST_REPS -> FieldCodec.format(FieldType.REPS, v, units) + " reps"
-        RecordType.LONGEST_DISTANCE ->
-            FieldCodec.format(FieldType.DISTANCE, v, units) + " " + units.distance.symbol
-        RecordType.BEST_SPEED ->
-            FieldCodec.format(FieldType.SPEED, v, units) + " " + FieldCodec.header(FieldType.SPEED, units)
-        RecordType.LONGEST_DURATION -> formatClock(Math.round(v))
+        // Weight, distance, speed (as pace for pace exercises) and duration, as the Progress screens show them.
+        else -> formatKind(recordKind(type), v, columns, units)
     }
     return "$exercise: $label, $text"
 }

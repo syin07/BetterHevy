@@ -7,10 +7,13 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -100,10 +103,8 @@ class WorkoutSummaryTest {
         compose.waitForTag(TestTags.SUMMARY_DONE)
     }
 
-    private fun finishedId(): Long = runBlocking {
-        container.writes.drain()
-        container.workouts.finishedWorkouts.first().first().id
-    }
+    /** Read through the repository's reader, which does not go through the write queue. */
+    private fun finishedId(): Long = runBlocking { container.workouts.finishedWorkouts.first().first().id }
 
     private fun exists(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
 
@@ -125,6 +126,9 @@ class WorkoutSummaryTest {
             finishThroughUi()
             compose.onNodeWithTag(TestTags.SUMMARY_NAME).assertTextContains(name)
             compose.onNodeWithText("Workout complete").assertIsDisplayed()
+            // Stored already: read right away through the reader, no queue draining.
+            val storedId = finishedId()
+            assertTrue(runBlocking { container.workouts.getWorkout(storedId)!!.workout.finishedAt } != null)
             // Finished a moment ago, so under a minute.
             compose.onNodeWithTag(TestTags.SUMMARY_DURATION).assertTextContains(" s", substring = true)
             // Shortened to a typical length: the shared formatter gives "45 min".
@@ -143,8 +147,9 @@ class WorkoutSummaryTest {
                 .assertTextContains(Comparison.line(480.0, 0.0)!!)
             // Done is a real touch target and in view without scrolling.
             compose.onNodeWithTag(TestTags.SUMMARY_DONE).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-            // The workout was stored before the summary appeared.
+            // The workout was stored before the summary appeared (no draining of the queue first).
             assertEquals(1, runBlocking { container.workouts.finishedWorkouts.first().size })
+            assertTrue(runBlocking { container.workouts.getWorkout(id)!!.workout.finishedAt } != null)
         }
     }
 
@@ -271,6 +276,115 @@ class WorkoutSummaryTest {
             runBlocking { container.writes.run { container.workouts.deleteWorkout(id) } }
             waitHome()
             compose.waitUntilGone(hasTestTag(TestTags.SUMMARY_SCREEN))
+        }
+    }
+
+    private fun doneAboveNavigationBar(scenario: ActivityScenario<MainActivity>) {
+        var inset = 0
+        scenario.onActivity {
+            inset = ViewCompat.getRootWindowInsets(it.window.decorView)
+                ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        }
+        val rootHeight = compose.onRoot().fetchSemanticsNode().boundsInRoot.height
+        val done = compose.onNodeWithTag(TestTags.SUMMARY_DONE).fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Done bottom ${done.bottom} must be above ${rootHeight - inset}",
+            done.bottom <= rootHeight - inset + 0.5f,
+        )
+    }
+
+    @Test
+    fun doneIsAboveTheNavigationBar() {
+        lifting()
+        launch { scenario ->
+            finishThroughUi()
+            doneAboveNavigationBar(scenario)
+        }
+    }
+
+    @Test
+    fun doneIsAboveTheNavigationBarAt130PercentFontScale() {
+        shell("settings put system font_scale 1.3")
+        lifting()
+        launch { scenario ->
+            compose.waitUntil(10_000) {
+                var scale = 0f
+                scenario.onActivity { scale = it.resources.configuration.fontScale }
+                scale > 1.29f
+            }
+            finishThroughUi()
+            doneAboveNavigationBar(scenario)
+        }
+    }
+
+    @Test
+    fun aPaceExerciseNamesItsBestSpeedRecordAsPace() {
+        runBlocking {
+            container.writes.run {
+                container.exercises.setColumns(
+                    exerciseId("Running"),
+                    listOf(FieldType.DISTANCE, FieldType.DURATION, FieldType.PACE),
+                )
+            }
+        }
+        seedEarlier("Running", FieldType.DISTANCE to 5000.0, FieldType.DURATION to 1800.0)
+        seedActive("Running", FieldType.DISTANCE to 5000.0, FieldType.DURATION to 1500.0)
+        launch {
+            finishThroughUi()
+            compose.waitForTag(TestTags.summaryRecord(0))
+            compose.onNodeWithTag(TestTags.summaryRecord(0)).assertTextContains("Running: best pace, 5:00 min/km")
+        }
+    }
+
+    @Test
+    fun largeTotalsAreGroupedInThousands() {
+        seedActive("Bench Press", FieldType.WEIGHT to 2469.1, FieldType.REPS to 5.0)
+        launch {
+            finishThroughUi()
+            compose.onNodeWithTag(TestTags.SUMMARY_VOLUME).assertTextContains("12,345.5 kg", substring = true)
+        }
+    }
+
+    @Test
+    fun liftingAndRunningTogetherUseTheWeightComparison() {
+        runBlocking {
+            container.writes.run {
+                val workouts = container.workouts
+                val id = workouts.startWorkout()
+                workouts.addExercise(id, exerciseId("Bench Press"))
+                workouts.addExercise(id, exerciseId("Running"))
+                val cards = workouts.getWorkout(id)!!.exercises
+                val bench = cards[0].sets.single().id
+                workouts.setField(bench, FieldType.WEIGHT, 60.0)
+                workouts.setField(bench, FieldType.REPS, 8.0)
+                workouts.setDone(bench, true)
+                val run = cards[1].sets.single().id
+                workouts.setField(run, FieldType.DISTANCE, 5000.0)
+                workouts.setField(run, FieldType.DURATION, 1500.0)
+                workouts.setDone(run, true)
+            }
+        }
+        launch {
+            finishThroughUi()
+            compose.onNodeWithTag(TestTags.SUMMARY_COMPARISON)
+                .assertTextContains(Comparison.line(480.0, 5000.0)!!)
+            compose.onNodeWithTag(TestTags.SUMMARY_VOLUME).assertTextContains("480 kg", substring = true)
+            compose.onNodeWithTag(TestTags.SUMMARY_DISTANCE).assertTextContains("5.00 km", substring = true)
+        }
+    }
+
+    @Test
+    fun aDistanceBehindAnExerciseWithoutADistanceColumnIsNotCounted() {
+        seedActive("Running", FieldType.DISTANCE to 5000.0, FieldType.DURATION to 1500.0)
+        runBlocking {
+            container.writes.run {
+                container.exercises.setColumns(exerciseId("Running"), listOf(FieldType.DURATION, FieldType.SPEED))
+            }
+        }
+        launch {
+            finishThroughUi()
+            assertTrue(!exists(TestTags.SUMMARY_DISTANCE))
+            assertTrue(!exists(TestTags.SUMMARY_COMPARISON))
         }
     }
 

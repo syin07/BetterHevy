@@ -278,7 +278,9 @@ fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = 
             ) { entry ->
                 WorkoutSummaryScreen(
                     workoutId = entry.arguments?.getLong("workoutId") ?: 0L,
-                    onDone = { nav.popBackStack(Routes.HOME, inclusive = false) },
+                    onDone = {
+                        if (!nav.popBackStack(Routes.HOME, inclusive = false)) nav.navigateToTab(Routes.HOME)
+                    },
                 )
             }
             composable(
