@@ -67,7 +67,8 @@ All are in `docs/decisions/`:
 - 0005: typed values are written at once through an ordered write queue; cells follow versioned snapshots; an abandoned invalid edit restores the old value.
 - 0006: product choices: empty exercise cards are dropped on finish; 65 built-in exercises; no Mobbin references; reopening lands on Home; durations and paces are typed as digits on the numeric keypad; paces from 0:30 to 600:00 per km; limits on typed values; distance shows two decimals and speed one.
 
-Not yet written up as decision files (do this with the next docs pass): the workout notification is a plain ongoing notification with a system chronometer, not a foreground service; placeholders come from the most recent finished workout by start time, lowest card first, matched by set order; the comparison table entries for the summary line.
+- 0007: the workout notification is a plain ongoing notification with a system chronometer, not a foreground service; permission is asked once, when a new workout starts.
+- 0008: product choices in M1: placeholder source and matching, name uniqueness, what counts as a used exercise, auto-calculation edge cases, the comparison table, record priority.
 
 ## How to run, test and build
 
