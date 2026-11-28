@@ -84,9 +84,10 @@ Rules:
 
 - Single activity, Compose, Material 3. `SetlistTheme` follows system light/dark and uses dynamic color on Android 12+, with a fixed fallback palette.
 - `SetlistRoot` owns one `NavHost`. The four tabs (`home`, `history`, `progress`, `settings`) show the bottom bar. Any other route is full-screen above the tabs; `workout` is the active workout. While a workout is active and a tab is showing, a bar above the bottom navigation shows its name and timer.
-- Full-screen routes: `workout`, `exercises/pick` (adds to the active workout), `routines/edit/{id}` (id -1 = new), `routines/pick` (hands the picked exercise back through the editor entry's saved state), `history/{workoutId}` (a past workout's detail, edited in place) and `progress/exercise/{exerciseId}` (one exercise's graph). `openWorkout()` returns to an existing workout entry instead of stacking a second one.
+- Full-screen routes: `workout`, `summary/{workoutId}`, `exercises/pick` (adds to the active workout), `routines/edit/{id}` (id -1 = new), `routines/pick` (hands the picked exercise back through the editor entry's saved state), `history/{workoutId}` (a past workout's detail, edited in place) and `progress/exercise/{exerciseId}` (one exercise's graph). `openWorkout()` returns to an existing workout entry instead of stacking a second one.
 - A past workout's detail (`ui/history`) uses the same write path as the workout screen: versioned snapshots, `SetFieldInput`, every edit posted to the write queue. It has its own rows; it does not share composables with `ui/workout`.
 - Charts (`ui/progress/ProgressCharts.kt`) are drawn with Compose `Canvas` (decision 0009); series are computed in the view models off the main thread.
+- The workout screen (`ui/workout`) shows each exercise's own columns with sizes measured to fit (`CellStyle.kt`, decision 0013), placeholders, calculated values in italics, notes (`NoteField.kt`), Edit columns and Rest time from the card menu, and the rest bar as the screen's bottom bar. After Finish the route is replaced by `summary/{workoutId}` (`ui/summary`), which only reads.
 - Settings (`ui/settings`) stores each change at once. Export and import go through the system file picker; `exportTo` and `importFrom` in the view model do the file work on the app scope, and the import itself runs in `writes.run { }` after checking that no workout is in progress.
 - View models are created with `appViewModel { SomeViewModel(it.workouts, it.writes) }` and expose `StateFlow`s.
 - Timers are computed from stored timestamps (`rememberElapsedSeconds`), so they are right after a restart.
@@ -96,6 +97,7 @@ Rules:
 ## Platform
 
 - Workout notification: a plain ongoing notification with a system chronometer, no foreground service (decision 0007). `WorkoutNotifier` follows `activeWorkout`.
+- Rest timer (decision 0013): `platform/RestTimer` keeps the running countdown as an end time in the settings table, schedules an exact alarm for it (`RestTimerReceiver`), and at zero vibrates once with alarm usage and, when no activity is resumed (`SetlistApp.activityResumed`), posts the silent "Rest over" notification. A successful tick starts it from inside the tick's queued write; the effective rest for an exercise is `core`'s `effectiveRestSeconds`.
 - Skip-day reminder (decision 0010): `SkipDayScheduler` sets one exact alarm for the next 20:00; `SkipDayReceiver` hands it to `SkipDayController.onAlarm()`, which schedules the next day and then runs `SkipDayCheck`. Nothing else runs the check. `BootReceiver` (boot, app update, clock and time-zone changes) only reschedules. After the Settings switch is written, call `container.skipDay.onSettingChanged()` from the write's `then`.
 
 ## Permissions
