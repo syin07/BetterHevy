@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -93,10 +94,13 @@ fun WorkoutDetailScreen(workoutId: Long, onBack: () -> Unit, onOpenActiveWorkout
         onResumeAfterRecreation = {
             if (pendingRepeat) {
                 pendingRepeat = false
-                vm.repeat(onOpenActiveWorkout)
+                vm.repeat()
             }
         },
     )
+    // The latest callback, also after the activity was recreated while Repeat was starting.
+    val openActive by rememberUpdatedState(onOpenActiveWorkout)
+    LaunchedEffect(vm) { vm.repeatStarted.collect { openActive() } }
 
     val ready = state as? DetailState.Ready
     val currentUnits = units
@@ -133,7 +137,7 @@ fun WorkoutDetailScreen(workoutId: Long, onBack: () -> Unit, onOpenActiveWorkout
                                 pendingRepeat = true
                                 askNotificationPermission {
                                     pendingRepeat = false
-                                    vm.repeat(onOpenActiveWorkout)
+                                    vm.repeat()
                                 }
                             },
                             onDelete = { dialog = DIALOG_DELETE },
@@ -228,7 +232,7 @@ fun WorkoutDetailScreen(workoutId: Long, onBack: () -> Unit, onOpenActiveWorkout
         AlertDialog(
             onDismissRequest = { removeCardId = 0L },
             title = { Text("Remove exercise?") },
-            text = { Text("Remove ${removeCard.name} and its sets from this workout?") },
+            text = { Text("Remove ${removeCard.name} from this workout?") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -384,9 +388,8 @@ private fun DetailHeader(detail: WorkoutDetail, units: UnitPrefs) {
             modifier = Modifier.testTag(TestTags.DETAIL_SETS),
         )
         totals.volumeKg?.let {
-            val v = it / units.weight.kgPerUnit
             Text(
-                "Volume " + String.format(Locale.ENGLISH, "%,.0f", v) + " " + units.weight.symbol,
+                "Volume " + FieldCodec.format(FieldType.WEIGHT, it, units) + " " + units.weight.symbol,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.testTag(TestTags.DETAIL_VOLUME),
             )

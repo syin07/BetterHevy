@@ -59,7 +59,6 @@ import app.setlist.ui.common.SetFieldInput
 import app.setlist.ui.common.TestTags
 import app.setlist.ui.common.appContainer
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -83,6 +82,7 @@ internal fun DetailExerciseCard(
     onDeleteSet: (setId: Long) -> Unit,
     onRemove: () -> Unit,
 ) {
+    val columns = displayColumns(exercise)
     Card(modifier = Modifier.fillMaxWidth().testTag(TestTags.detailCard(exerciseIndex))) {
         Column(modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -101,7 +101,7 @@ internal fun DetailExerciseCard(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HeaderCell("Set", Modifier.width(SetNumberWidth))
-                exercise.columns.forEach { field ->
+                columns.forEach { field ->
                     HeaderCell(headerLabel(field, units), Modifier.weight(1f).padding(horizontal = 4.dp))
                 }
                 Box(Modifier.width(ActionWidth))
@@ -109,7 +109,11 @@ internal fun DetailExerciseCard(
             exercise.sets.forEachIndexed { setIndex, set ->
                 // Keyed by id: each row keeps its own text state when a row above it is deleted.
                 key(set.id) {
-                    DetailSetRow(exerciseIndex, setIndex, exercise.columns, set, version, units, onSetField, onDeleteSet)
+                    DetailSetRow(
+                        exerciseIndex, setIndex, columns, set, version, units, onSetField,
+                        // The last set of a card goes with the card, after asking.
+                        onDeleteSet = { id -> if (exercise.sets.size == 1) onRemove() else onDeleteSet(id) },
+                    )
                 }
             }
             TextButton(
@@ -398,11 +402,3 @@ internal fun EditTimesDialog(
         }
     }
 }
-
-/** [ms] moved to [date], keeping its time of day. */
-private fun withDate(ms: Long, date: LocalDate, zone: ZoneId): Long =
-    Instant.ofEpochMilli(ms).atZone(zone).toLocalTime().atDate(date).atZone(zone).toInstant().toEpochMilli()
-
-/** [ms] moved to [time] on the same day; seconds restart at zero. */
-private fun withTime(ms: Long, time: LocalTime, zone: ZoneId): Long =
-    time.atDate(Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()).atZone(zone).toInstant().toEpochMilli()

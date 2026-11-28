@@ -35,6 +35,7 @@ import app.setlist.ui.history.WorkoutDetailViewModel
 import app.setlist.waitFor
 import app.setlist.waitForTag
 import app.setlist.waitUntilGone
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -448,7 +449,7 @@ class HistoryTest {
             scrolled(TestTags.detailExerciseMenu(0)).performClick()
             compose.waitForTag(TestTags.DETAIL_REMOVE_EXERCISE)
             compose.onNodeWithTag(TestTags.DETAIL_REMOVE_EXERCISE).performClick()
-            compose.waitFor(hasText("Remove Bench Press and its sets from this workout?"))
+            compose.waitFor(hasText("Remove Bench Press from this workout?"))
             // Cancel keeps it.
             compose.onNodeWithTag(TestTags.DISMISS).performClick()
             compose.waitUntilGone(hasTestTag(TestTags.DISMISS))
@@ -563,7 +564,7 @@ class HistoryTest {
             // 100 kg is 220.46 lb.
             compose.waitFor(hasTestTag(TestTags.setField(0, 0, "WEIGHT")))
             assertEquals("220.46", editedText(TestTags.setField(0, 0, "WEIGHT")))
-            compose.onNodeWithTag(TestTags.DETAIL_VOLUME).assertTextContains("220 lb", substring = true)
+            compose.onNodeWithTag(TestTags.DETAIL_VOLUME).assertTextContains("220.46 lb", substring = true)
             compose.onNodeWithText("Weight (lb)").assertIsDisplayed()
         }
     }
@@ -578,6 +579,146 @@ class HistoryTest {
             field(0, 0).performTextReplacement("225")
             compose.waitForIdle()
             assertEquals(225 * 0.45359237, stored(id)!!.exercises.single().sets.single().values.weightKg!!, 1e-6)
+        }
+    }
+
+    // ---- follow-ups ----
+
+    @Test
+    fun anAddedSetLeftEmptyIsGoneAfterLeavingTheDetail() {
+        val id = seed("Push day", at(2024, 10, 2), 60, Card("Bench Press", 60.0 to 5))
+        launch {
+            openHistory()
+            openDetail("Push day")
+            scrolled(TestTags.detailAddSet(0)).performClick()
+            compose.waitFor(hasTestTag(TestTags.setField(0, 1, "WEIGHT")))
+            assertEquals(2, stored(id)!!.exercises.single().sets.size)
+            compose.onNodeWithTag(TestTags.DETAIL_BACK).performClick()
+            compose.waitForTag(TestTags.HISTORY_LIST)
+            compose.waitUntil(5_000) { stored(id)!!.exercises.single().sets.size == 1 }
+        }
+    }
+
+    @Test
+    fun saveAsRoutineDoesNotCountAnEmptyAddedRow() {
+        seed("Push day", at(2024, 10, 2), 60, Card("Bench Press", 60.0 to 5))
+        launch {
+            openHistory()
+            openDetail("Push day")
+            scrolled(TestTags.detailAddSet(0)).performClick()
+            compose.waitFor(hasTestTag(TestTags.setField(0, 1, "WEIGHT")))
+            openMenuItem(TestTags.DETAIL_MENU_ROUTINE)
+            compose.waitForTag(TestTags.DETAIL_NAME_SAVE)
+            compose.onNodeWithTag(TestTags.DETAIL_NAME_SAVE).performClick()
+            compose.waitFor(hasText("Routine saved"))
+        }
+        val routine = runBlocking { container.writes.drain(); container.routines.routines.first().single() }
+        assertEquals(listOf(1), routine.exercises.map { it.setCount })
+    }
+
+    @Test
+    fun repeatWorkoutDoesNotCountAnEmptyAddedRow() {
+        seed("Push day", at(2024, 10, 2), 60, Card("Bench Press", 60.0 to 5))
+        launch {
+            openHistory()
+            openDetail("Push day")
+            scrolled(TestTags.detailAddSet(0)).performClick()
+            compose.waitFor(hasTestTag(TestTags.setField(0, 1, "WEIGHT")))
+            openMenuItem(TestTags.DETAIL_MENU_REPEAT)
+            compose.waitForTag(TestTags.WORKOUT_SCREEN)
+            val active = runBlocking {
+                container.writes.drain()
+                container.workouts.getWorkout(container.workouts.getActiveWorkout()!!.id)!!
+            }
+            assertEquals(listOf(1), active.exercises.map { it.sets.size })
+        }
+    }
+
+    @Test
+    fun aNoteTypedJustBeforeLeavingIsShownInFullWhenTheDetailIsReopened() {
+        seed("Push day", at(2024, 10, 2), 60, Card("Bench Press", 60.0 to 5))
+        launch {
+            openHistory()
+            openDetail("Push day")
+            // A slow write ahead of the note writes keeps them queued while he leaves and returns.
+            container.writes.post { delay(1_500) }
+            scrolled(TestTags.DETAIL_NOTE).performTextInput("abc")
+            compose.onNodeWithTag(TestTags.DETAIL_BACK).performClick()
+            compose.waitForTag(TestTags.HISTORY_LIST)
+            openDetail("Push day")
+            scrolled(TestTags.DETAIL_NOTE)
+            assertEquals("abc", editedText(TestTags.DETAIL_NOTE))
+        }
+    }
+
+    @Test
+    fun deletingTheLastSetOfACardAsksToRemoveTheExercise() {
+        val id = seed("Push day", at(2024, 10, 2), 60, Card("Bench Press", 60.0 to 5), Card("Squat", 100.0 to 3))
+        launch {
+            openHistory()
+            openDetail("Push day")
+            scrolled(TestTags.detailDeleteSet(0, 0)).performClick()
+            compose.waitFor(hasText("Remove Bench Press from this workout?"))
+            compose.onNodeWithTag(TestTags.DISMISS).performClick()
+            compose.waitUntilGone(hasTestTag(TestTags.DISMISS))
+            assertEquals(2, stored(id)!!.exercises.size)
+            assertEquals(1, stored(id)!!.exercises[0].sets.size)
+
+            scrolled(TestTags.detailDeleteSet(0, 0)).performClick()
+            clickConfirm()
+            compose.waitUntilGone(hasText("Bench Press"))
+            assertEquals(listOf("Squat"), stored(id)!!.exercises.map { it.name })
+        }
+    }
+
+    @Test
+    fun changingTheEndDateThroughTheDialogKeepsTheTimeOfDayAndSeconds() {
+        val start = at(2024, 10, 2, 7, 30) + 17_250
+        val id = seed("Push day", start, 60, Card("Bench Press", 60.0 to 5))
+        val end = start + TimeUnit.MINUTES.toMillis(60)
+        launch {
+            openHistory()
+            openDetail("Push day")
+            openMenuItem(TestTags.DETAIL_MENU_TIMES)
+            compose.waitForTag(TestTags.DETAIL_TIMES_END_DATE)
+            compose.onNodeWithTag(TestTags.DETAIL_TIMES_END_DATE).performClick()
+            compose.waitFor(hasText("OK"))
+            val day3 = androidx.compose.ui.test.SemanticsMatcher("day 3 of the open month") { n ->
+                val d = (n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+                    n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }).joinToString(" ")
+                Regex("\\b3\\b").containsMatchIn(d)
+            }
+            compose.onNode(day3, useUnmergedTree = true).performClick()
+            compose.onNodeWithText("OK").performClick()
+            compose.waitUntilGone(hasText("OK"))
+            compose.onNodeWithTag(TestTags.DETAIL_TIMES_SAVE).performClick()
+            compose.waitUntilGone(hasTestTag(TestTags.DETAIL_TIMES_SAVE))
+            val w = stored(id)!!.workout
+            val zone = ZoneId.systemDefault()
+            val expected = java.time.Instant.ofEpochMilli(end).atZone(zone).toLocalTime()
+                .atDate(java.time.LocalDate.of(2024, 10, 3)).atZone(zone).toInstant().toEpochMilli()
+            assertEquals(start, w.startedAt)
+            assertEquals(expected, w.finishedAt)
+        }
+    }
+
+    @Test
+    fun aRemovedColumnStillShowsItsLoggedValueAfterTheCurrentColumns() {
+        val id = seed("Push day", at(2024, 10, 2), 60, Card("Bench Press", 60.0 to 5))
+        runBlocking {
+            container.writes.run { container.exercises.setColumns(exerciseId("Bench Press"), listOf(FieldType.REPS)) }
+        }
+        launch {
+            openHistory()
+            openDetail("Push day")
+            compose.waitFor(hasTestTag(TestTags.setField(0, 0, "WEIGHT")))
+            val reps = compose.onNodeWithTag(TestTags.setField(0, 0, "REPS")).getBoundsInRoot().left
+            val weight = compose.onNodeWithTag(TestTags.setField(0, 0, "WEIGHT")).getBoundsInRoot().left
+            assertTrue(reps < weight)
+            assertEquals("60", editedText(TestTags.setField(0, 0, "WEIGHT")))
+            field(0, 0).performTextReplacement("65")
+            compose.waitForIdle()
+            assertEquals(65.0, stored(id)!!.exercises.single().sets.single().values.weightKg!!, 0.0)
         }
     }
 

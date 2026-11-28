@@ -10,7 +10,11 @@ import app.setlist.data.RoutineRepository
 import app.setlist.data.SettingsRepository
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.model.WorkoutDetail
+import app.setlist.data.model.WorkoutExercise
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -50,10 +54,26 @@ class WorkoutDetailViewModel(
     private val clock: Clock,
 ) : ViewModel() {
 
+    init {
+        // A row left empty by an earlier visit (or a kill) goes before he can add anything.
+        writes.post { removeEmptyRows() }
+    }
+
+    /**
+     * Writes posted before this view model existed (and the clean-up above). No snapshot
+     * older than this is shown, so note fields, which are seeded once, start from text that
+     * includes every earlier write.
+     */
+    private val minVersion = writes.posted
+
     val state: StateFlow<DetailState> =
         writes.versioned(workouts.workoutTablesChanged) { workouts.getWorkout(workoutId) }
             .map { (version, detail) ->
-                if (detail == null) DetailState.Gone else DetailState.Ready(detail, version)
+                when {
+                    version < minVersion -> DetailState.Loading
+                    detail == null -> DetailState.Gone
+                    else -> DetailState.Ready(detail, version)
+                }
             }
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DetailState.Loading)
@@ -69,6 +89,25 @@ class WorkoutDetailViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private var repeatPending = false
+    private val started = Channel<Unit>(Channel.BUFFERED)
+
+    /** Fires once each time Repeat workout has started a workout; the screen opens it. */
+    val repeatStarted: Flow<Unit> = started.receiveAsFlow()
+
+    /** Deletes this workout's rows that are not done and hold no value (an "Add set" never typed into). */
+    private suspend fun removeEmptyRows() {
+        val detail = workouts.getWorkout(workoutId) ?: return
+        for (card in detail.exercises) {
+            for (set in card.sets) {
+                if (!set.done && set.values.isEmpty) workouts.deleteSet(set.id)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        // The detail is left: an empty row he added and never filled does not stay.
+        writes.post { removeEmptyRows() }
+    }
 
     fun rename(name: String) {
         val trimmed = name.trim()
@@ -135,18 +174,22 @@ class WorkoutDetailViewModel(
     /** Saves the workout's exercises as a routine; [onResult] gets the new id or null (no exercises). */
     fun saveAsRoutine(name: String, onResult: (Long?) -> Unit) {
         writes.post(
-            write = { routines.createFromWorkout(workoutId, name.trim()) },
+            write = {
+                removeEmptyRows()
+                routines.createFromWorkout(workoutId, name.trim())
+            },
             then = onResult,
         )
     }
 
-    /** Starts a new workout like this one, then calls [onStarted]. A second call before it is done does nothing. */
-    fun repeat(onStarted: () -> Unit) {
+    /** Starts a new workout like this one, then signals [repeatStarted]. A second call before it is done does nothing. */
+    fun repeat() {
         if (repeatPending) return
         repeatPending = true
         writes.post(
             write = {
                 try {
+                    removeEmptyRows()
                     workouts.repeatWorkout(workoutId)
                 } catch (e: CancellationException) {
                     throw e
@@ -158,7 +201,7 @@ class WorkoutDetailViewModel(
             },
             then = { id ->
                 repeatPending = false
-                if (id != null) onStarted()
+                if (id != null) started.trySend(Unit)
             },
         )
     }
@@ -183,15 +226,17 @@ data class WorkoutTotals(
             var distance: Double? = null
             var duration: Double? = null
             for (card in detail.exercises) {
+                val shown = displayColumns(card)
                 for (set in card.sets) {
+                    if (!set.done) continue
                     sets++
                     val w = set.values.weightKg
                     val r = set.values.reps
                     if (w != null && r != null) volume = (volume ?: 0.0) + w * r
-                    if (FieldType.DISTANCE in card.columns) {
+                    if (FieldType.DISTANCE in shown) {
                         set.values.distanceM?.let { distance = (distance ?: 0.0) + it }
                     }
-                    if (FieldType.DURATION in card.columns) {
+                    if (FieldType.DURATION in shown) {
                         set.values.durationS?.let { duration = (duration ?: 0.0) + it }
                     }
                 }
@@ -199,4 +244,21 @@ data class WorkoutTotals(
             return WorkoutTotals(sets, volume, distance, duration)
         }
     }
+}
+
+/**
+ * The columns a finished workout's card shows (PRD 4.5): the exercise's current columns in
+ * order, then every other field some set of the card has a value for, in field order, so a
+ * logged value is never hidden. Speed and Pace are one stored quantity: it is shown as Speed
+ * when neither is a current column, and never as a second column next to the other.
+ */
+internal fun displayColumns(card: WorkoutExercise): List<FieldType> {
+    val current = card.columns
+    val extras = FieldType.entries.filter { field ->
+        field !in current &&
+            !(field == FieldType.SPEED && FieldType.PACE in current) &&
+            !(field == FieldType.PACE) &&
+            card.sets.any { it.values[field] != null }
+    }
+    return current + extras
 }
