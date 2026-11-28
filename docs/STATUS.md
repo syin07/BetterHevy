@@ -12,11 +12,20 @@ What works in the app today: start a workout from Home, add Bench Press, type we
 
 | Issue | Branch | Worker | State |
 | --- | --- | --- | --- |
+| SAN-183 Harden the write path, prep for parallel M1 work | `m1-prep` (worktree `.claude/worktrees/m1-prep`) | lead | Review round 2 (first round: BLOCK, fixed) |
+| SAN-188 Automated force-stop check | `san-188-force-stop` (based on `m1-prep`) | lead | Passes on the emulator; waits for `m1-prep` to merge, then review |
+| SAN-190 Entry formats and unit conversion (`FieldCodec`) | `worktree-agent-ab345d843853842c2` | implementer | Review round 2 (first round: BLOCK on pace format, fixed) |
+
+Merged so far: M0 (SAN-138 to 142, merge c11017d), SAN-189 auto-calculation logic (merge eb440fd).
 
 ## Next up
 
-- Write the detailed M1 issues (replacing the coarse SAN-143 to SAN-151) and fan out up to 3 workers.
-- The pure-logic M2 issues (`core`: auto-calculation, units, duration and pace entry) are independent of M1's screens and can run alongside them.
+Order for M1 (issue numbers are the detailed issues; each blocks one or more of the coarse lines SAN-143 to 151):
+
+1. After `m1-prep` merges, start three workers: SAN-180 (data: edit a workout in progress, placeholders, tick-fill), SAN-181 (data: exercise library management), SAN-182 (ongoing notification and one-time permission request).
+2. Then: SAN-184 (exercise picker and management screens, needs 181), SAN-185 (workout screen: reorder, remove, swipe-delete, rename, discard, needs 180), SAN-186 (placeholders, tick-fill and notes on screen, needs 180; same files as 185, so run it after 185), SAN-187 (rest timer, needs 181 and 182).
+3. Lead after SAN-190 merges: switch duration and pace cells to the numeric keypad (digits-only entry) in `SetFieldInput`.
+4. M2 wiring issues still to write: save sets through `AutoCalc` and show calculated values in italics (review notes are on SAN-155); Edit columns screen; unit settings feeding `UnitPrefs` (today the workout screen hard-codes metric).
 
 ## Blockers
 
