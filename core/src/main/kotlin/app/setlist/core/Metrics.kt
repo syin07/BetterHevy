@@ -11,7 +11,7 @@ enum class MetricKind { WEIGHT, REPS, VOLUME, DISTANCE, SPEED, DURATION }
 
 /** The constant names may be stored; never rename one. */
 enum class Metric(val label: String, val kind: MetricKind) {
-    ESTIMATED_1RM("Estimated 1RM", MetricKind.WEIGHT),
+    ESTIMATED_1RM("Estimated one-rep max", MetricKind.WEIGHT),
     HEAVIEST_WEIGHT("Heaviest weight", MetricKind.WEIGHT),
     VOLUME("Volume", MetricKind.VOLUME),
     MOST_REPS("Most reps in a set", MetricKind.REPS),
@@ -68,7 +68,9 @@ object Metrics {
         }
         val hasDistance = sets.any { clean(it.distanceM) != null }
         val hasDistanceAndTime = sets.any {
-            clean(it.distanceM) != null && (clean(it.durationS) != null || cleanSpeed(it) != null)
+            // A usable time is a positive duration or a positive speed: the same rule
+            // speedOf uses, so the default metric of this row always has a value.
+            clean(it.distanceM) != null && ((clean(it.durationS) ?: 0.0) > 0.0 || cleanSpeed(it) != null)
         }
         if (hasDistanceAndTime) {
             result += listOf(Metric.BEST_SPEED, Metric.AVERAGE_SPEED, Metric.TOTAL_DISTANCE, Metric.TOTAL_DURATION)

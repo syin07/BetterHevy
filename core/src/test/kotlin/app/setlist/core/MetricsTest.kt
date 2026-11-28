@@ -210,4 +210,25 @@ class MetricsTest {
         assertEquals(1, r.sumOf { it.workouts })
         assertEquals(WeekTotal(LocalDate.of(2024, 12, 30), 1, 0L), r.last())
     }
+
+    @Test
+    fun estimatedOneRepMaxIsTheBestEstimateNotTheHeaviestSetsEstimate() {
+        val sets = listOf(
+            SetValues(weightKg = 100.0, reps = 1),
+            SetValues(weightKg = 95.0, reps = 10),
+        )
+        assertEquals(95.0 * (1 + 10 / 30.0), Metrics.value(Metric.ESTIMATED_1RM, sets)!!, 1e-9)
+        assertEquals(100.0, Metrics.value(Metric.HEAVIEST_WEIGHT, sets)!!, 1e-9)
+    }
+
+    @Test
+    fun aZeroDurationDoesNotOfferSpeedMetrics() {
+        val sets = listOf(SetValues(distanceM = 1000.0, durationS = 0.0))
+        assertEquals(listOf(Metric.TOTAL_DISTANCE, Metric.LONGEST_DISTANCE), Metrics.available(sets))
+    }
+
+    @Test
+    fun theOneRepMaxLabelUsesThePrdWording() {
+        assertEquals("Estimated one-rep max", Metric.ESTIMATED_1RM.label)
+    }
 }
