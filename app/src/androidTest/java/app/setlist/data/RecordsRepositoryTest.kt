@@ -8,8 +8,6 @@ import app.setlist.TestSupport
 import app.setlist.core.Category
 import app.setlist.core.FieldType
 import app.setlist.core.RecordType
-import app.setlist.core.Records
-import app.setlist.core.SetValues
 import app.setlist.data.db.SetEntity
 import app.setlist.data.db.SetlistDatabase
 import app.setlist.data.db.WorkoutEntity
@@ -22,8 +20,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.time.ZoneId
 
 @RunWith(AndroidJUnit4::class)
@@ -332,28 +328,6 @@ class RecordsRepositoryTest {
         exercises.setColumns(tread, listOf(FieldType.DISTANCE, FieldType.DURATION, FieldType.SPEED))
         assertEquals(2100.0, dao.getSet(s2)!!.distanceM!!, 0.001)
         assertEquals(listOf<RecordType?>(DIST), prs(listOf(s2)))
-    }
-
-    @Test
-    fun backupImportRecomputesStoredRecords() = runBlocking {
-        val (_, a) = session(bench, V(kg = 100.0, reps = 5))
-        val (_, b) = session(bench, V(kg = 110.0, reps = 5))
-        val (_, c) = session(bench, V(kg = 120.0, reps = 5))
-        val backup = BackupRepository(db, clock)
-        val out = ByteArrayOutputStream()
-        backup.export(out)
-        var text = out.toString("UTF-8")
-        // Another value on the first record holder, none on the second, one on a set with none.
-        text = text.replaceFirst("\"prType\":\"HEAVIEST_WEIGHT\"", "\"prType\":\"BEST_1RM\"")
-        text = text.replaceFirst("\"prType\":\"HEAVIEST_WEIGHT\"", "\"prType\":null")
-        text = text.replaceFirst("\"prType\":null", "\"prType\":\"MOST_REPS\"")
-        val result = backup.import(ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)))
-        assertTrue(result is ImportResult.Success)
-        val expected = Records.assign(
-            listOf(100.0, 110.0, 120.0).map { listOf(SetValues(weightKg = it, reps = 5)) },
-        ).flatten()
-        assertEquals(expected, prs(a + b + c))
-        assertEquals(listOf<RecordType?>(null, W, W), prs(a + b + c))
     }
 
     @Test

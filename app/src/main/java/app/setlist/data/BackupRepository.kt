@@ -119,13 +119,6 @@ class BackupRepository(private val db: SetlistDatabase, private val clock: Clock
                         "VALUES (${table.columnNames.joinToString(",") { "?" }})"
                     for (row in data.rows.getValue(table.name)) sdb.execSQL(sql, row)
                 }
-                // Stored records are derived: never trust the file's badges.
-                val exerciseIds = ArrayList<Long>()
-                sdb.query("SELECT DISTINCT exerciseId FROM workout_exercises").use {
-                    while (it.moveToNext()) exerciseIds += it.getLong(0)
-                }
-                val updater = RecordsUpdater(db)
-                exerciseIds.forEach { updater.recompute(it) }
             }
             ImportResult.Success(data.rows.getValue("workouts").size, data.rows.getValue("exercises").size)
         } catch (e: CancellationException) {
