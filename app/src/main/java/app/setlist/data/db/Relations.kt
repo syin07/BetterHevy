@@ -79,3 +79,23 @@ data class CardSetCountRow(
     val exerciseId: Long,
     val setCount: Int,
 )
+
+/** A finished workout's start and end, for the weekly charts. */
+data class FinishedTimesRow(
+    val startedAt: Long,
+    val finishedAt: Long,
+)
+
+/** One completed set of a finished workout, with what is needed to group it. */
+data class ProgressSetRow(
+    val workoutId: Long,
+    val startedAt: Long,
+    val exerciseId: Long,
+    val weightKg: Double?,
+    val reps: Int?,
+    val distanceM: Double?,
+    val durationS: Double?,
+    val speedMps: Double?,
+    val inclinePct: Double?,
+    val rpe: Double?,
+)

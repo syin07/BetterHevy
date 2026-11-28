@@ -4,6 +4,7 @@ import android.content.Context
 import app.setlist.core.Clock
 import app.setlist.data.BackupRepository
 import app.setlist.data.ExerciseRepository
+import app.setlist.data.ProgressRepository
 import app.setlist.data.RoutineRepository
 import app.setlist.data.SettingsRepository
 import app.setlist.data.WorkoutRepository
@@ -34,6 +35,7 @@ class AppContainer(
     val workouts = WorkoutRepository(database, clock)
     val routines = RoutineRepository(database, clock)
     val backup = BackupRepository(database, clock)
+    val progress = ProgressRepository(database, clock)
 
     /** Test hook: when set, overrides whether the workout notification may be posted. */
     @Volatile

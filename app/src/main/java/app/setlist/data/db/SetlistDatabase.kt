@@ -24,6 +24,7 @@ abstract class SetlistDatabase : RoomDatabase() {
     abstract fun workoutDao(): WorkoutDao
     abstract fun settingsDao(): SettingsDao
     abstract fun routineDao(): RoutineDao
+    abstract fun progressDao(): ProgressDao
 
     companion object {
         const val VERSION = 1
