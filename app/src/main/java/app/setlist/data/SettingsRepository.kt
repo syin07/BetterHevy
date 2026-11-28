@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import java.time.LocalDate
 
 /** Keys of the settings table. Values are strings; typed access is added per setting. */
 object SettingsKeys {
@@ -32,6 +33,12 @@ object SettingsKeys {
 
     /** Distance unit: "KM" or "MI". Absent until first launch initialises it. */
     const val DISTANCE_UNIT = "distance_unit"
+
+    /** "0" when the skip-day notification is switched off. Absent means on (PRD 4.8). */
+    const val SKIP_DAY_ENABLED = "skip_day_enabled"
+
+    /** ISO local date (yyyy-MM-dd) on which the skip-day notification was last posted. */
+    const val SKIP_DAY_LAST_POSTED = "skip_day_last_posted"
 }
 
 /**
@@ -62,6 +69,22 @@ class SettingsRepository(private val dao: SettingsDao) {
         dao.get(SettingsKeys.NOTIFICATION_PERMISSION_ASKED) != null
 
     suspend fun setNotificationPermissionAsked() = put(SettingsKeys.NOTIFICATION_PERMISSION_ASKED, "1")
+
+    // Skip-day notification (PRD 4.8).
+
+    val skipDayEnabled: Flow<Boolean> =
+        dao.observe(SettingsKeys.SKIP_DAY_ENABLED).map { it != "0" }.distinctUntilChanged()
+
+    suspend fun skipDayEnabled(): Boolean = dao.get(SettingsKeys.SKIP_DAY_ENABLED) != "0"
+
+    suspend fun setSkipDayEnabled(enabled: Boolean) =
+        put(SettingsKeys.SKIP_DAY_ENABLED, if (enabled) "1" else "0")
+
+    /** The local date of the last skip-day notification, or null if none yet. */
+    suspend fun skipDayLastPosted(): LocalDate? =
+        dao.get(SettingsKeys.SKIP_DAY_LAST_POSTED)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    suspend fun setSkipDayLastPosted(date: LocalDate) = put(SettingsKeys.SKIP_DAY_LAST_POSTED, date.toString())
 
     // Units (PRD 4.9). Stored as the enum constant names.
 

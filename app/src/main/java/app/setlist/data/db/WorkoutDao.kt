@@ -261,4 +261,8 @@ abstract class WorkoutDao {
 
     @Query("UPDATE sets SET prType = :prType WHERE id = :id")
     abstract suspend fun setPrType(id: Long, prType: String?)
+
+    /** Number of finished workouts whose finish time is in [from, until). */
+    @Query("SELECT COUNT(*) FROM workouts WHERE finishedAt >= :from AND finishedAt < :until")
+    abstract suspend fun countFinishedBetween(from: Long, until: Long): Int
 }

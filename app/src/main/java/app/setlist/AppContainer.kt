@@ -9,6 +9,9 @@ import app.setlist.data.RoutineRepository
 import app.setlist.data.SettingsRepository
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.db.SetlistDatabase
+import app.setlist.platform.SkipDayCheck
+import app.setlist.platform.SkipDayController
+import app.setlist.platform.SkipDayScheduler
 import app.setlist.platform.WorkoutNotifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,8 +51,22 @@ class AppContainer(
         canPost = { canPostOverride ?: WorkoutNotifier.defaultCanPost(context) },
     )
 
+    /** The 20:00 skip-day notification (PRD 4.8). Settings calls `skipDay.onSettingChanged()`. */
+    val skipDay = SkipDayController(
+        check = SkipDayCheck(
+            context,
+            settings,
+            workouts,
+            clock,
+            canPost = { canPostOverride ?: WorkoutNotifier.defaultCanPost(context) },
+        ),
+        scheduler = SkipDayScheduler(context, settings, clock),
+        scope = appScope,
+    )
+
     fun onAppStart() {
         workoutNotifier.start()
+        skipDay.onAppStart()
         // Through the queue, so the library is in place before any user write runs.
         writes.post { settings.initialiseUnitsIfNeeded(Locale.getDefault().country) }
         writes.post { exercises.seedBuiltInsIfNeeded() }
