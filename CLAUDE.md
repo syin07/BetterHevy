@@ -12,20 +12,43 @@ A personal, fully offline workout logging app for one Google Pixel phone (Kotlin
 
 ## Module map
 
-To be filled in by the lead once the M0 scaffold exists.
+Details are in `docs/ARCHITECTURE.md`. Issues carry one of these labels; a worker stays inside its module.
+
+| Label | Where | What |
+| --- | --- | --- |
+| `core` | `core/` (Gradle module `:core`, pure Kotlin, package `app.setlist.core`) | Field types, units, parsing and formatting (`FieldCodec`), built-in exercise list, and all pure logic: auto-calculation, metrics, records, streak. JVM tests only. |
+| `data` | `app/src/main/java/app/setlist/data/` | Room entities, DAOs, migrations (`data/db`), repositories and the models they return (`data/model`). |
+| `ui` | `app/src/main/java/app/setlist/ui/<feature>/` | One package per screen: composables and their view model. Shared pieces in `ui/common`. |
+| `app` | `app/src/main/java/app/setlist/platform/`, `scripts/`, Gradle files | Notifications, alarms, receivers, build and release. |
+| lead only | `SetlistApp`, `AppContainer`, `WriteQueue`, `MainActivity`, `ui/SetlistRoot.kt`, `data/db/Entities.kt`, `Migrations.kt`, `gradle/libs.versions.toml`, `AndroidManifest.xml` | Wiring, navigation, schema, dependencies, permissions. Workers change these only when their brief says so. |
+
+Conventions every change follows:
+
+- Stored quantities are SI (kg, m, s, m/s). Only `FieldCodec` converts to display units.
+- User-initiated writes go through `container.writes.post { ... }` (`WriteQueue`), never `viewModelScope`.
+- Set cells use `ui/common/SetFieldInput`. Screens never see Room entities.
+- A schema change needs a new version, a `Migration`, a migration test and the lead's say. No destructive fallback, ever.
+- The manifest never gets `android.permission.INTERNET`.
+- UI test tags live in `ui/common/TestTags.kt`. UI text is inline English.
+- Enum constant names (`FieldType`, `Category`) are stored in the database: never rename them.
 
 ## Commands
 
-To be filled in by the lead during M0 (PRD M0 requires build, lint, unit test and emulator test commands to be documented here).
+Run from the repo root. `./gw` is `./gradlew` with this machine's JDK 17 and Android SDK set; always use it.
 
 | Task | Command |
 | --- | --- |
-| Build debug APK | TBD |
-| Lint | TBD |
-| Unit tests (JVM) | TBD |
-| Emulator tests (headless) | TBD |
-| Start headless emulator | TBD |
+| Build debug APK | `./gw :app:assembleDebug` (output: `app/build/outputs/apk/debug/app-debug.apk`) |
+| Type check and lint | `./gw :app:lintDebug` |
+| Unit tests (JVM) | `./gw :core:test :app:testDebugUnitTest` |
+| Emulator tests (headless) | `scripts/emu-test.sh` (all) or `scripts/emu-test.sh app.setlist.ui.ThinPathTest` (one class) |
+| Everything before a merge | `scripts/check.sh` (add `--no-emu` to skip emulator tests) |
+| Start headless emulators | `scripts/emulator.sh start` (`lead` = emulator-5554, `test` = emulator-5556); `stop`, `status` |
+| Install and open on the lead emulator | `adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk && adb -s emulator-5554 shell am start -n app.setlist/.MainActivity` (after `. scripts/env.sh`) |
+| Screenshot from the lead emulator | `scripts/shot.sh <name>` (writes `screenshots/<name>.png`, not committed) |
 | Signed release APK | TBD (M6) |
+
+Emulator tests from every worktree share `emulator-5556`; `scripts/emu-test.sh` queues them. Never run `connectedDebugAndroidTest` directly, and never use `emulator-5554` for automated tests.
 
 ## Testing must never take focus on the owner's screen
 

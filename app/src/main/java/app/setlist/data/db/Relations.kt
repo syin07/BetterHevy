@@ -1,0 +1,40 @@
+package app.setlist.data.db
+
+import androidx.room.Embedded
+import androidx.room.Relation
+
+data class ExerciseWithColumns(
+    @Embedded val exercise: ExerciseEntity,
+    @Relation(parentColumn = "id", entityColumn = "exerciseId")
+    val columns: List<ExerciseColumnEntity>,
+)
+
+data class WorkoutExerciseWithSets(
+    @Embedded val workoutExercise: WorkoutExerciseEntity,
+    @Relation(parentColumn = "exerciseId", entityColumn = "id")
+    val exercise: ExerciseEntity,
+    @Relation(parentColumn = "exerciseId", entityColumn = "exerciseId")
+    val columns: List<ExerciseColumnEntity>,
+    @Relation(parentColumn = "id", entityColumn = "workoutExerciseId")
+    val sets: List<SetEntity>,
+)
+
+data class WorkoutWithExercises(
+    @Embedded val workout: WorkoutEntity,
+    @Relation(
+        entity = WorkoutExerciseEntity::class,
+        parentColumn = "id",
+        entityColumn = "workoutId",
+    )
+    val exercises: List<WorkoutExerciseWithSets>,
+)
+
+/** One row of the History list. */
+data class WorkoutSummaryRow(
+    val id: Long,
+    val name: String,
+    val startedAt: Long,
+    val finishedAt: Long,
+    val exerciseCount: Int,
+    val prCount: Int,
+)
