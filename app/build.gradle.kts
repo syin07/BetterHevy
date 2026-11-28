@@ -31,11 +31,13 @@ android {
         applicationId = "app.setlist"
         minSdk = 29
         targetSdk = 37
-        // Raise versionCode by one for every release (an update must have a higher
-        // number than the installed app). -Psetlist.versionCode=N overrides it; the
-        // upgrade check uses that to build two versions of the same code.
-        versionCode = (findProperty("setlist.versionCode") as String?)?.toInt() ?: 1
-        versionName = "1.0.0"
+        // scripts/release.sh passes the number of commits as the version code
+        // (-Psetlist.versionCode=N), so every release has a higher one than the last
+        // and installs over it. Debug builds use 1. The version name ends with the
+        // version code, so Settings shows exactly which build is installed.
+        val code = (findProperty("setlist.versionCode") as String?)?.toInt() ?: 1
+        versionCode = code
+        versionName = "1.0.$code"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A test that hangs fails after two minutes instead of holding the shared
         // emulator (and every other worktree's test run) forever.

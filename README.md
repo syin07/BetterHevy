@@ -19,20 +19,22 @@ cd ~/projects/BetterHevy
 scripts/release.sh
 ```
 
-After a few minutes it prints `release: OK` and the location of the app file:
+It must be run from the `main` branch with nothing uncommitted. After a few minutes it prints `release: OK` and the location of the app file, for example:
 
 ```
-~/setlist-release/Setlist-1.0.0.apk
+Signed app file: /Users/you/setlist-release/Setlist-1.0.190.apk
 ```
 
-The first time you run it, it also creates the app's signing key in `~/setlist-release/` (`setlist.jks` and `keystore.properties`). **Copy the whole `~/setlist-release/` folder to a safe place** (an external drive or a password manager). Every future version must be signed with this same key. Without it a new version cannot replace the installed app, and the only way to move the data is Export backup, uninstall, install, Import backup.
+The number at the end grows with every version. Use the file it printed in the steps below.
+
+The first time you run it, it also creates the app's signing key in `~/setlist-release/` (`setlist.jks` and `keystore.properties`). **Copy the whole `~/setlist-release/` folder to a safe place** (an external drive or a password manager). Every future version must be signed with this same key. Without it a new version cannot replace the installed app.
 
 ### 2a. Install by sending the file to the phone
 
-1. Send `Setlist-1.0.0.apk` to the phone any way you like: AirDrop does not work with Android, so use Google Drive, an email to yourself, or a USB cable and the Files app.
-2. On the Pixel, open the file (from Drive, the email, or the Files app under Downloads).
-3. Android asks whether this app (Drive, Gmail or Files) may install unknown apps. Tap **Settings**, switch on **Allow from this source**, and go back.
-4. Tap **Install**. If Play Protect asks, choose **Install anyway**: it only says so because the app does not come from the Play Store.
+1. Upload the app file to Google Drive from the Mac (drive.google.com, New, File upload). Email does not work: Gmail blocks app files.
+2. On the Pixel, open the Drive app and tap the file.
+3. Android asks whether Drive may install unknown apps. Tap **Settings**, switch on **Allow from this source**, and go back.
+4. Tap **Install**. If Play Protect asks, choose **Install anyway**: it only asks because the app does not come from the Play Store.
 5. Open **Setlist** from the app list.
 
 ### 2b. Install with a USB cable
@@ -42,20 +44,22 @@ The first time you run it, it also creates the app's signing key in `~/setlist-r
 3. In Terminal:
 
 ```sh
-~/Library/Android/sdk/platform-tools/adb install -r ~/setlist-release/Setlist-1.0.0.apk
+~/Library/Android/sdk/platform-tools/adb install -r ~/setlist-release/Setlist-1.0.190.apk
 ```
 
-It prints `Success`. Open **Setlist** from the app list.
+Use the file name that `scripts/release.sh` printed. It prints `Success`. Open **Setlist** from the app list.
 
 ### Updating later
 
-Run `scripts/release.sh` again and install the new file the same way, over the app that is already on the phone. Do not uninstall first: uninstalling deletes the workouts. Installing over the old version keeps everything.
+Run `scripts/release.sh` again and install the new file the same way, over the app that is already on the phone. **Do not uninstall first: uninstalling deletes the workouts.** Installing over the old version keeps everything.
 
 Before any update, and every now and then anyway, make a backup on the phone: Setlist, Settings, **Export backup**. It saves everything to one file that **Import backup** can restore, on this phone or a new one.
 
+If the phone refuses the update ("App not installed"), still do not uninstall. It means the file was signed with a different key: restore `~/setlist-release/` from your copy and run `scripts/release.sh` again. Only if the key is lost for good: Export backup on the phone first, then uninstall, install the new file, and Import backup (`scripts/make-keystore.sh` prints the steps for making a new key).
+
 ### First start
 
-- When you start your first workout, Android asks whether Setlist may send notifications. Allow it: the running-workout notification, the rest timer and the evening reminder need it.
+- When you start your first workout, Android (13 and later) asks whether Setlist may send notifications. Allow it: the running-workout notification, the rest timer and the evening reminder need it.
 - Units (kg or lb, km or mi), the default rest time and the switches for celebrations and the evening reminder are in Settings.
 
 ## For developers

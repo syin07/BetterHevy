@@ -6,10 +6,14 @@ set -eu
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$DIR")"
 cd "$ROOT"
+# Start from nothing, so a manifest left by an earlier build cannot stand in for one
+# this build did not produce.
+rm -rf app/build/intermediates/merged_manifest/debug app/build/intermediates/merged_manifest/release
 ./gw -q :app:processDebugMainManifest :app:processReleaseMainManifest
 
 checked=0
 for variant in debug release; do
+  before=$checked
   for manifest in $(find "app/build/intermediates/merged_manifest/$variant" -name AndroidManifest.xml 2>/dev/null); do
     checked=$((checked + 1))
     # Read the permission elements themselves (a comment may mention the name).
@@ -27,9 +31,9 @@ PY
       exit 1
     fi
   done
+  if [ "$checked" -eq "$before" ]; then
+    echo "check-manifest: FAILED: no merged manifest was produced for the $variant variant" >&2
+    exit 1
+  fi
 done
-if [ "$checked" -lt 2 ]; then
-  echo "check-manifest: FAILED: expected a debug and a release merged manifest, found $checked" >&2
-  exit 1
-fi
 echo "check-manifest: OK ($checked merged manifests, no INTERNET permission)"

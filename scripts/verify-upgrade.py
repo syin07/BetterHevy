@@ -11,8 +11,9 @@ still there.
     scripts/verify-upgrade.py
 
 Exits 0 when everything is intact, 1 otherwise. The app is uninstalled from the lead
-emulator at the start and at the end (a release build and a debug build are signed
-with different keys and cannot replace each other).
+emulator at the start and at the end, whatever the outcome (a release build and a
+debug build are signed with different keys and cannot replace each other), so any
+app data on that emulator is lost. Needs the release key (run scripts/release.sh once).
 """
 
 import os
@@ -29,16 +30,15 @@ APK = os.path.join(ROOT, "app", "build", "outputs", "apk", "release", "app-relea
 
 
 def build(version_code: int, to: str):
-    """Builds the signed release APK with the given version code (the release key must exist)."""
+    """Builds the signed release APK with the given version code."""
     print(f"Building the release APK with version code {version_code}...")
-    subprocess.run([os.path.join(ROOT, "scripts", "make-keystore.sh")], check=True, capture_output=True)
     result = subprocess.run(
         [os.path.join(ROOT, "gw"), ":app:assembleRelease", f"-Psetlist.versionCode={version_code}"],
         capture_output=True, text=True, cwd=ROOT,
     )
     if result.returncode != 0:
         print(result.stdout[-2000:], result.stderr[-2000:])
-        raise SystemExit("FAIL: the release build failed")
+        raise SystemExit("FAIL: the release build failed (is there a release key? run scripts/release.sh once)")
     shutil.copy(APK, to)
 
 
@@ -61,6 +61,16 @@ def history_rows():
 
 def main() -> int:
     work = tempfile.mkdtemp(prefix="setlist-upgrade-")
+    try:
+        return check(work)
+    finally:
+        # Always leave the lead emulator without the release build: a debug build is
+        # signed with another key and could not be installed over it.
+        adb("uninstall", PACKAGE, check=False)
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def check(work: str) -> int:
     v1, v2 = os.path.join(work, "v1.apk"), os.path.join(work, "v2.apk")
     build(1, v1)
     build(2, v2)
@@ -139,9 +149,6 @@ def main() -> int:
     history_after = history_rows()
     if history_after != history_before:
         failures.append(f"History changed across the update: {history_before} -> {history_after}")
-
-    adb("uninstall", PACKAGE, check=False)
-    shutil.rmtree(work, ignore_errors=True)
 
     if failures:
         for failure in failures:

@@ -47,8 +47,8 @@ Run from the repo root. `./gw` is `./gradlew` with this machine's JDK 17 and And
 | Install and open on the lead emulator | `adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk && adb -s emulator-5554 shell am start -n app.setlist/.MainActivity` (after `. scripts/env.sh`) |
 | Force-stop check (typed values and timer survive a kill) | `scripts/verify-force-stop.py` (drives the app installed on emulator-5554 through adb; clears its data) |
 | Screenshot from the lead emulator | `scripts/shot.sh <name>` (writes `screenshots/<name>.png`, not committed) |
-| Signed release APK | `scripts/release.sh` (creates the key in `~/setlist-release/` on first use; writes `~/setlist-release/Setlist-<version>.apk`) |
-| Upgrade check (a new version installs over an old one with data intact) | `scripts/verify-upgrade.py` (builds two release versions, drives emulator-5554, uninstalls the app there at the end) |
+| Signed release APK | `scripts/release.sh` from a clean `main` (creates the key in `~/setlist-release/` on first use; writes `~/setlist-release/Setlist-<version>.apk`; refuses a key other than the one pinned in `scripts/release-cert.sha256`) |
+| Upgrade check (a new version installs over an old one with data intact) | `scripts/verify-upgrade.py` (builds two release versions, drives emulator-5554; uninstalls the app there at the start and at the end, so its data on that emulator is lost) |
 | No-INTERNET check on the merged manifests | `scripts/check-manifest.sh` (part of `scripts/check.sh`) |
 
 Emulator tests from every worktree share `emulator-5556`; `scripts/emu-test.sh` queues them. Every emulator test has a two-minute timeout (`timeout_msec` in `app/build.gradle.kts`): a test that runs longer fails, so keep large-data tests well under that. While several worktrees are active, run only your own test classes and `scripts/check.sh --no-emu`; the lead runs the full suite at the merge gate. Never run `connectedDebugAndroidTest` directly, and never use `emulator-5554` for automated tests.
