@@ -22,8 +22,9 @@ class BootReceiver : BroadcastReceiver() {
         container.appScope.launch {
             try {
                 withTimeoutOrNull(8_000) {
-                    container.workoutNotifier.awaitFirstApply()
+                    // The alarm first: it must not wait behind the notifier.
                     container.skipDay.reschedule()
+                    container.workoutNotifier.awaitFirstApply()
                 }
             } finally {
                 pending.finish()
