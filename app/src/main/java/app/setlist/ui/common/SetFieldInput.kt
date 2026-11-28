@@ -116,6 +116,7 @@ fun SetFieldInput(
     var focused by remember { mutableStateOf(false) }
     // The value the field had when it last gained focus: what an abandoned edit goes back to.
     var valueAtFocus by remember { mutableStateOf(value) }
+    var writeSeqAtFocus by remember { mutableLongStateOf(0L) }
 
     /** What the database holds, or will hold once this field's pending write lands. */
     fun expected(): Double? = if (lastWriteSeq > storedVersion) lastWritten else storedValue
@@ -167,9 +168,10 @@ fun SetFieldInput(
         textStyle = textStyle,
         cursorBrush = SolidColor(colors.primary),
         keyboardOptions = KeyboardOptions(
+            // Durations and paces are typed as digits on the numeric keypad (130 is
+            // 1:30); a colon typed on another keyboard is accepted too.
             keyboardType = when {
-                FieldCodec.isClock(field) -> KeyboardType.Text
-                field == FieldType.REPS -> KeyboardType.Number
+                FieldCodec.isClock(field) || field == FieldType.REPS -> KeyboardType.Number
                 else -> KeyboardType.Decimal
             },
             imeAction = ImeAction.Next,
@@ -179,6 +181,7 @@ fun SetFieldInput(
             .onFocusChanged { focusState ->
                 if (!focused && focusState.isFocused) {
                     valueAtFocus = expected()
+                    writeSeqAtFocus = writeSeqNow()
                 }
                 if (focused && !focusState.isFocused) {
                     // Leaving the field: normalise valid text. If the text is not a
@@ -191,12 +194,24 @@ fun SetFieldInput(
                         is ParseResult.Value -> display(parsed.si, currentUnits)
                         ParseResult.Empty -> ""
                         ParseResult.Invalid -> {
-                            val restore = valueAtFocus
-                            if (!FieldCodec.sameDisplay(field, restore, expected(), currentUnits)) {
-                                lastWritten = restore
-                                lastWriteSeq = currentOnValueChange(restore)
+                            // Put the old value back only if this field wrote during
+                            // this focus and its last write is still what is (or is
+                            // about to be) stored. If something else has written the
+                            // cell since (tick-fill, auto-calculation), that value
+                            // stands and is simply shown.
+                            val wroteDuringFocus = lastWriteSeq > writeSeqAtFocus
+                            val ownWriteStands = lastWriteSeq > storedVersion ||
+                                FieldCodec.sameDisplay(field, storedValue, lastWritten, currentUnits)
+                            if (wroteDuringFocus && ownWriteStands) {
+                                val restore = valueAtFocus
+                                if (!FieldCodec.sameDisplay(field, restore, expected(), currentUnits)) {
+                                    lastWritten = restore
+                                    lastWriteSeq = currentOnValueChange(restore)
+                                }
+                                display(restore, currentUnits)
+                            } else {
+                                display(expected(), currentUnits)
                             }
-                            display(restore, currentUnits)
                         }
                     }
                     if (normalised != state.text.toString()) state.setTextAndPlaceCursorAtEnd(normalised)

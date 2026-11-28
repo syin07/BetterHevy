@@ -11,7 +11,7 @@ Testing must never take focus on the owner's screen (PRD 3). Up to three workers
 - Two emulators, both started with `-no-window` by `scripts/emulator.sh`, using the Android 17 (API 37) AOSP arm64 image and a Pixel 6 profile:
   - `emulator-5554` ("lead"): the lead installs the debug APK here and drives it through `adb` for the merge gate and screenshots.
   - `emulator-5556` ("test"): automated emulator tests from any worktree.
-- `scripts/emu-test.sh` is the only way to run emulator tests. It takes a lock directory, so runs from different worktrees queue instead of colliding.
+- `scripts/emu-test.sh` is the only way to run emulator tests. It holds a kernel file lock (`~/.cache/setlist/emu-test.flock`) for the whole run, so runs from different worktrees queue instead of colliding, and a crashed run leaves nothing to clean up.
 - Emulator tests reset the app with `TestSupport.resetApp()` or use an in-memory database.
 - Data-layer tests run on the emulator against real SQLite, not on the JVM with Robolectric.
 

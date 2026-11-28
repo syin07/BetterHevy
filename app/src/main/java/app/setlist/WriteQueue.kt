@@ -6,6 +6,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
@@ -72,9 +74,18 @@ class WriteQueue(private val scope: CoroutineScope) {
                 try {
                     value = entry.write()
                 } catch (e: CancellationException) {
-                    entry.result?.cancel(e)
-                    throw e
-                } catch (e: Exception) {
+                    if (!currentCoroutineContext().isActive) {
+                        // The queue itself is being shut down.
+                        entry.result?.cancel(e)
+                        throw e
+                    }
+                    // The write cancelled itself (a timeout inside it, for example)
+                    // while the queue lives on: that is a failed write, not a reason
+                    // to stop running the ones behind it.
+                    failure = e
+                } catch (e: Throwable) {
+                    // Any error at all, not only exceptions: if this loop died, every
+                    // later write would be queued and never run.
                     failure = e
                 }
                 // Count the write before anyone waiting on it resumes, so that

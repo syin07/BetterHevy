@@ -123,7 +123,7 @@ fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = 
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(writes) {
         writes.failures.collect {
-            snackbar.showSnackbar("That change could not be saved. Please enter it again.")
+            snackbar.showSnackbar("That did not go through. Please try again.")
         }
     }
 

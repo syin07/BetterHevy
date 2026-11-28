@@ -9,6 +9,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -87,19 +88,44 @@ class WriteQueueTest {
 
     @Test
     fun aSnapshotArrivesAfterAWriteThatChangesNothingOrFails() = runBlocking {
-        var stored = 1
+        val stored = java.util.concurrent.atomic.AtomicInteger(1)
         // Room would not signal anything for these writes, so `changes` stays quiet
-        // after its first emission.
+        // after its first emission. One collector runs the whole time, so a snapshot
+        // can only come from the "a write finished" trigger.
         val changes = MutableSharedFlow<Unit>(replay = 1).also { it.tryEmit(Unit) }
-        val snapshots = queue.versioned(changes) { stored }
-        assertEquals(Versioned(0L, 1), withTimeout(5_000) { snapshots.first() })
+        val seen = Collections.synchronizedList(mutableListOf<Versioned<Int>>())
+        val collector = scope.launch { queue.versioned(changes) { stored.get() }.collect { seen.add(it) } }
+        suspend fun awaitVersion(seq: Long): Versioned<Int> = withTimeout(5_000) {
+            while (true) {
+                synchronized(seen) { seen.lastOrNull { it.version >= seq } }?.let { return@withTimeout it }
+                delay(20)
+            }
+            @Suppress("UNREACHABLE_CODE")
+            error("unreachable")
+        }
+        withTimeout(5_000) { while (seen.isEmpty()) delay(20) }
+        assertEquals(Versioned(0L, 1), seen.first())
 
         val failing = queue.post { error("constraint") }
-        val afterFailure = withTimeout(5_000) { snapshots.first { it.version >= failing } }
-        assertEquals("a failed write changes nothing", 1, afterFailure.value)
+        assertEquals("a failed write changes nothing", 1, awaitVersion(failing).value)
 
-        val quiet = queue.post { stored = 2 }
-        val afterQuiet = withTimeout(5_000) { snapshots.first { it.version >= quiet } }
-        assertEquals(2, afterQuiet.value)
+        val quiet = queue.post { stored.set(2) }
+        assertEquals(2, awaitVersion(quiet).value)
+        collector.cancel()
+    }
+
+    @Test
+    fun anErrorThatIsNotAnExceptionDoesNotStopTheQueue() = runBlocking {
+        queue.post { throw StackOverflowError("deep") }
+        assertEquals("still running", queue.run { "still running" })
+        assertTrue(withTimeout(5_000) { queue.failures.first() } is StackOverflowError)
+    }
+
+    @Test
+    fun aWriteThatCancelsItselfDoesNotStopTheQueue() = runBlocking {
+        queue.post { withTimeout(10) { delay(5_000) } } // throws TimeoutCancellationException
+        queue.post { throw kotlinx.coroutines.CancellationException("gave up") }
+        assertEquals("still running", queue.run { "still running" })
+        assertEquals(3L, queue.completed)
     }
 }
