@@ -21,6 +21,9 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // A test that hangs fails after two minutes instead of holding the shared
+        // emulator (and every other worktree's test run) forever.
+        testInstrumentationRunnerArguments["timeout_msec"] = "120000"
     }
 
     buildFeatures {

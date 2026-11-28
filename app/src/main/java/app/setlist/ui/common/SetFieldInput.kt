@@ -185,7 +185,12 @@ fun SetFieldInput(
             .onFocusChanged { focusState ->
                 if (!focused && focusState.isFocused) {
                     valueAtFocus = expected()
-                    calculatedAtFocus = currentCalculated
+                    // Same source as valueAtFocus: while this field's own write is
+                    // still on its way, the snapshot's flag is out of date. A pending
+                    // typed value is typed; a pending clear ends calculated or empty,
+                    // and restoring a clear is right for both.
+                    calculatedAtFocus =
+                        if (lastWriteSeq > storedVersion) lastWritten == null else currentCalculated
                     writeSeqAtFocus = writeSeqNow()
                 }
                 if (focused && !focusState.isFocused) {
