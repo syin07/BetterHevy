@@ -165,4 +165,21 @@ class RecordsTest {
         val second = SetValues(durationS = 120.0, speedMps = 3.0)
         assertEquals(RecordType.BEST_SPEED, Records.recordFor(listOf(first), emptyList(), second))
     }
+
+    @Test fun bestsOverSets() {
+        val b = Records.bests(
+            listOf(lift(100.0, 5), lift(90.0, 10), SetValues(reps = 12), SetValues(distanceM = 5000.0, durationS = 1500.0)),
+        )
+        assertEquals(100.0, b[RecordType.HEAVIEST_WEIGHT]!!, 1e-9)
+        assertEquals(120.0, b[RecordType.BEST_1RM]!!, 1e-9)
+        assertEquals(12.0, b[RecordType.MOST_REPS]!!, 1e-9)
+        assertEquals(5000.0, b[RecordType.LONGEST_DISTANCE]!!, 1e-9)
+        assertEquals(5000.0 / 1500.0, b[RecordType.BEST_SPEED]!!, 1e-9)
+        assertEquals(false, b.containsKey(RecordType.LONGEST_DURATION))
+    }
+
+    @Test fun bestsEmptyAndDurationOnly() {
+        assertEquals(emptyMap<RecordType, Double>(), Records.bests(emptyList()))
+        assertEquals(mapOf(RecordType.LONGEST_DURATION to 60.0), Records.bests(listOf(SetValues(durationS = 60.0))))
+    }
 }

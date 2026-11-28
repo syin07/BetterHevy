@@ -45,6 +45,16 @@ object Records {
         return firstBroken(candidates(set), best)
     }
 
+    /**
+     * The best value of each record type over [sets] (completed sets), using the same
+     * per-set candidate rules as [assign]. Types no set qualifies for are absent.
+     */
+    fun bests(sets: List<SetValues>): Map<RecordType, Double> {
+        val best = HashMap<RecordType, Double>()
+        for (s in sets) absorb(candidates(s), best)
+        return best
+    }
+
     private fun firstBroken(c: Map<RecordType, Double>, best: Map<RecordType, Double>): RecordType? =
         RecordType.entries.firstOrNull { t ->
             val v = c[t]

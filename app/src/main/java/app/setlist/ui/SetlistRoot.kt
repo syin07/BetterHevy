@@ -36,13 +36,14 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
-import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import app.setlist.MainActivity
 import app.setlist.R
+import app.setlist.WriteQueue
 import app.setlist.core.formatClock
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.model.Workout
@@ -50,10 +51,10 @@ import app.setlist.ui.common.TestTags
 import app.setlist.ui.common.appContainer
 import app.setlist.ui.common.appViewModel
 import app.setlist.ui.common.rememberElapsedSeconds
-import app.setlist.WriteQueue
 import app.setlist.ui.exercises.ExercisePickerScreen
 import app.setlist.ui.history.HistoryScreen
 import app.setlist.ui.home.HomeScreen
+import app.setlist.ui.progress.ExerciseGraphScreen
 import app.setlist.ui.progress.ProgressScreen
 import app.setlist.ui.routines.RoutineEditorScreen
 import app.setlist.ui.settings.SettingsScreen
@@ -85,6 +86,9 @@ object Routes {
 
     /** Key on the editor's back stack entry that carries the picked exercise id. */
     const val PICKED_EXERCISE_KEY = "pickedExerciseId"
+    /** One exercise's graph, full-screen above the Progress tab (PRD 4.7). */
+    const val EXERCISE_GRAPH = "progress/exercise/{exerciseId}"
+    fun exerciseGraph(exerciseId: Long) = "progress/exercise/$exerciseId"
 }
 
 private data class Tab(val route: String, val label: String, val iconRes: Int, val tag: String)
@@ -202,7 +206,20 @@ fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = 
                 )
             }
             composable(Routes.HISTORY) { HistoryScreen() }
-            composable(Routes.PROGRESS) { ProgressScreen() }
+            composable(Routes.PROGRESS) {
+                ProgressScreen(onOpenExercise = { id ->
+                    nav.navigate(Routes.exerciseGraph(id)) { launchSingleTop = true }
+                })
+            }
+            composable(
+                Routes.EXERCISE_GRAPH,
+                arguments = listOf(navArgument("exerciseId") { type = NavType.LongType }),
+            ) { entry ->
+                ExerciseGraphScreen(
+                    exerciseId = entry.arguments?.getLong("exerciseId") ?: 0L,
+                    onBack = { nav.popBackStack() },
+                )
+            }
             composable(Routes.SETTINGS) { SettingsScreen() }
             composable(Routes.WORKOUT) {
                 ActiveWorkoutScreen(
