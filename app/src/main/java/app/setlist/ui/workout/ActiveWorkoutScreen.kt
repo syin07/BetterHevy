@@ -1,6 +1,8 @@
 package app.setlist.ui.workout
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,25 +15,37 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.setlist.R
 import app.setlist.core.FieldType
@@ -53,6 +67,7 @@ fun ActiveWorkoutScreen(onClose: () -> Unit, onAddExercise: () -> Unit, onFinish
     val vm = appViewModel { ActiveWorkoutViewModel(it.workouts, it.writes) }
     val state by vm.state.collectAsStateWithLifecycle()
     val finishPrompt by vm.finishPrompt.collectAsStateWithLifecycle()
+    var confirmDiscard by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onClose)
 
@@ -63,6 +78,11 @@ fun ActiveWorkoutScreen(onClose: () -> Unit, onAddExercise: () -> Unit, onFinish
             detail = s.detail,
             version = s.version,
             units = UnitPrefs.METRIC,
+            onMoveExercise = vm::moveExercise,
+            onRemoveExercise = vm::removeExercise,
+            onDeleteSet = vm::deleteSet,
+            onRename = vm::renameWorkout,
+            onDiscard = { confirmDiscard = true },
             onClose = onClose,
             onFinish = vm::requestFinish,
             onAddExercise = onAddExercise,
@@ -109,8 +129,67 @@ fun ActiveWorkoutScreen(onClose: () -> Unit, onAddExercise: () -> Unit, onFinish
                     modifier = Modifier.testTag(TestTags.CONFIRM),
                 ) { Text("OK") }
             },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        vm.dismissFinishPrompt()
+                        confirmDiscard = true
+                    },
+                    modifier = Modifier.testTag(TestTags.FINISH_DISCARD),
+                ) { Text("Discard workout") }
+            },
         )
     }
+
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("Discard workout?") },
+            text = { Text("Everything logged in it will be deleted.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDiscard = false
+                        vm.discardWorkout()
+                    },
+                    modifier = Modifier.testTag(TestTags.CONFIRM),
+                ) { Text("Discard") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmDiscard = false },
+                    modifier = Modifier.testTag(TestTags.DISMISS),
+                ) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun RenameDialog(currentName: String, onSave: (String) -> Unit, onCancel: () -> Unit) {
+    var text by remember { mutableStateOf(currentName) }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Workout name") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag(TestTags.RENAME_FIELD),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(text.trim()) },
+                enabled = text.isNotBlank(),
+                modifier = Modifier.testTag(TestTags.CONFIRM),
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag(TestTags.DISMISS)) { Text("Cancel") }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,6 +198,11 @@ private fun WorkoutContent(
     detail: WorkoutDetail,
     version: Long,
     units: UnitPrefs,
+    onMoveExercise: (from: Int, to: Int) -> Long,
+    onRemoveExercise: (workoutExerciseId: Long) -> Unit,
+    onDeleteSet: (setId: Long) -> Unit,
+    onRename: (String) -> Unit,
+    onDiscard: () -> Unit,
     onClose: () -> Unit,
     onFinish: () -> Unit,
     onAddExercise: () -> Unit,
@@ -127,6 +211,25 @@ private fun WorkoutContent(
     onSetDone: (setId: Long, done: Boolean) -> Unit,
 ) {
     val elapsed by rememberElapsedSeconds(detail.workout.startedAt)
+    val listState = rememberLazyListState()
+    val reorder = remember(listState) { CardReorderState(listState) }
+    val shown = reorder.shown(detail.exercises)
+    val storedIds = detail.exercises.map { it.id }
+    SideEffect { reorder.onSnapshot(version, storedIds) }
+    val shownIds by rememberUpdatedState(shown.map { it.id })
+    val moveCard by rememberUpdatedState(onMoveExercise)
+    var renaming by remember { mutableStateOf(false) }
+    var overflowOpen by remember { mutableStateOf(false) }
+    if (renaming) {
+        RenameDialog(
+            currentName = detail.workout.name,
+            onSave = {
+                renaming = false
+                onRename(it)
+            },
+            onCancel = { renaming = false },
+        )
+    }
 
     Scaffold(
         modifier = Modifier.testTag(TestTags.WORKOUT_SCREEN),
@@ -138,7 +241,13 @@ private fun WorkoutContent(
                     }
                 },
                 title = {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable { renaming = true }
+                            .testTag(TestTags.WORKOUT_TITLE),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
                         Text(
                             detail.workout.name,
                             style = MaterialTheme.typography.titleMedium,
@@ -156,21 +265,62 @@ private fun WorkoutContent(
                 actions = {
                     Button(
                         onClick = onFinish,
-                        modifier = Modifier.padding(end = 8.dp).heightIn(min = 48.dp).testTag(TestTags.WORKOUT_FINISH),
-                    ) { Text("Finish") }
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.WORKOUT_FINISH),
+                    ) { Text("Finish", maxLines = 1) }
+                    Box {
+                        IconButton(
+                            onClick = { overflowOpen = true },
+                            modifier = Modifier.size(48.dp).testTag(TestTags.WORKOUT_OVERFLOW),
+                        ) {
+                            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
+                        }
+                        DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Discard workout") },
+                                onClick = {
+                                    overflowOpen = false
+                                    onDiscard()
+                                },
+                                modifier = Modifier.testTag(TestTags.MENU_DISCARD_WORKOUT),
+                            )
+                        }
+                    }
                 },
             )
         },
     ) { padding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize().padding(padding).imePadding(),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            itemsIndexed(detail.exercises, key = { _, exercise -> exercise.id }) { index, exercise ->
+            itemsIndexed(shown, key = { _, exercise -> exercise.id }) { index, exercise ->
+                val dragged = reorder.draggedId == exercise.id
+                val dragHandle = Modifier.pointerInput(exercise.id) {
+                    detectDragGestures(
+                        onDragStart = { reorder.start(exercise.id, shownIds) },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            reorder.drag(amount.y)
+                        },
+                        onDragEnd = {
+                            reorder.end()?.let { (from, to) -> reorder.moveQueued(moveCard(from, to)) }
+                        },
+                        onDragCancel = { reorder.cancel() },
+                    )
+                }
                 ExerciseCard(
                     exerciseIndex = index,
+                    exerciseCount = shown.size,
                     exercise = exercise,
+                    dragHandleModifier = dragHandle,
+                    modifier = (if (dragged) Modifier.zIndex(1f) else Modifier.animateItem())
+                        .graphicsLayer { translationY = reorder.translationOf(exercise.id) },
+                    onDeleteSet = onDeleteSet,
+                    onMove = { from, to -> onMoveExercise(from, to) },
+                    onRemove = { onRemoveExercise(exercise.id) },
                     version = version,
                     units = units,
                     onAddSet = { onAddSet(exercise.id) },
