@@ -45,6 +45,7 @@ Run from the repo root. `./gw` is `./gradlew` with this machine's JDK 17 and And
 | Everything before a merge | `scripts/check.sh` (add `--no-emu` to skip emulator tests) |
 | Start headless emulators | `scripts/emulator.sh start` (`lead` = emulator-5554, `test` = emulator-5556); `stop`, `status` |
 | Install and open on the lead emulator | `adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk && adb -s emulator-5554 shell am start -n app.setlist/.MainActivity` (after `. scripts/env.sh`) |
+| Force-stop check (typed values and timer survive a kill) | `scripts/verify-force-stop.py` (drives the app installed on emulator-5554 through adb; clears its data) |
 | Screenshot from the lead emulator | `scripts/shot.sh <name>` (writes `screenshots/<name>.png`, not committed) |
 | Signed release APK | TBD (M6) |
 
