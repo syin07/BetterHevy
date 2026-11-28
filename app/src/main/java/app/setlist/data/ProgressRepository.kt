@@ -24,6 +24,11 @@ import java.time.ZoneId
  * cards, sets or exercises change (so after a past workout is edited, moved or
  * deleted, and after a workout is finished) and only when the result differs.
  * Only finished workouts and completed sets count.
+ *
+ * "Today" (for the weekly totals) is read from the clock only when the data changes,
+ * so a flow left collecting across midnight on a Monday keeps showing the old week.
+ * The Progress screen must therefore collect these flows only while it is visible and
+ * collect again on resume, which also picks up a new week.
  */
 class ProgressRepository(
     private val db: SetlistDatabase,
@@ -36,7 +41,11 @@ class ProgressRepository(
         .createFlow("workouts", "workout_exercises", "sets", "exercises", "exercise_columns")
         .map { }
 
-    /** The last [weeks] weeks, oldest first (see core weeklyTotals). Re-emits when workouts change. */
+    /**
+     * The last [weeks] weeks, oldest first (see core weeklyTotals). Re-emits when workouts change.
+     * Today comes from the clock at that moment, not continuously: collect only while the
+     * screen is visible and re-collect on resume so a new week shows up.
+     */
     fun weeklyTotals(weeks: Int = 12): Flow<List<WeekTotal>> = changes()
         .map {
             val times = dao.finishedTimes()

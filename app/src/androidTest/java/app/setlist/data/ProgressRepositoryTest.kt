@@ -1,6 +1,8 @@
 package app.setlist.data
 
 import android.util.Log
+import androidx.room.Room
+import androidx.room.RoomDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.setlist.FakeClock
 import app.setlist.LargeDataset
@@ -8,10 +10,11 @@ import app.setlist.TestSupport
 import app.setlist.core.Category
 import app.setlist.core.FieldType
 import app.setlist.core.Metric
+import app.setlist.core.weeklyTotals
+import app.setlist.data.db.Migrations
 import app.setlist.data.db.SetEntity
 import app.setlist.data.db.SetlistDatabase
-import app.setlist.data.model.ExerciseHistory
-import app.setlist.data.model.LoggedExercise
+import app.setlist.data.model.NameResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,7 +34,6 @@ import org.junit.runner.RunWith
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.system.measureTimeMillis
 
 @RunWith(AndroidJUnit4::class)
 class ProgressRepositoryTest {
@@ -104,7 +106,7 @@ class ProgressRepositoryTest {
      * W1 May 27: bench 60x8, 50x10; row 10 and 12 reps (45 min).
      * W2 Jun 10: bench 62.5x5 (60 min), plus an unticked set stored after finishing.
      * W3 Jun 11: squat 100x3 (30 min).
-     * W4 Jun 12: bench card 60x8, squat none, bench again on a second card 70x4 (60 min).
+     * W4 Jun 12: bench on one card 60x8 and again on a second card 70x4 (60 min).
      */
     private suspend fun buildHistory() {
         w1 = finishedWorkout(
@@ -267,40 +269,142 @@ class ProgressRepositoryTest {
     }
 
     @Test
+    fun flowsUpdateOnRenameColumnsUntickAndLastWorkoutDelete() = runBlocking {
+        buildHistory()
+        val scope = CoroutineScope(Dispatchers.Default)
+        try {
+            val logged = Collector(scope, progress.loggedExercises)
+            val history = Collector(scope, progress.exerciseHistory(bench))
+            logged.first(); history.first()
+
+            // Renaming an exercise changes its name in both flows.
+            val lc = logged.values.size
+            val renamed = history.after { assertEquals(NameResult.Ok, exercises.rename(bench, "Flat Bench")) }
+            assertEquals("Flat Bench", renamed!!.name)
+            assertTrue(logged.awaitCount(lc + 1).any { it.exerciseId == bench && it.name == "Flat Bench" })
+
+            // Changing its columns shows in the history.
+            val withRpe = listOf(FieldType.WEIGHT, FieldType.REPS, FieldType.RPE)
+            val columns = history.after { exercises.setColumns(bench, withRpe) }
+            assertEquals(withRpe, columns!!.columns)
+
+            // Unticking a set of a finished workout removes it (W2 has just that one).
+            val w2Set = workouts.getWorkout(w2)!!.exercises.first().sets.first()
+            val lc2 = logged.values.size
+            val unticked = history.after { assertTrue(workouts.setDone(w2Set.id, false)) }
+            assertEquals(listOf(w1, w4), unticked!!.points.map { it.workoutId })
+            assertEquals(2, logged.awaitCount(lc2 + 1).first { it.exerciseId == bench }.trend.size)
+
+            // Deleting the only workout that has an exercise removes it from the list (Row is only in W1).
+            assertTrue(logged.values.last().any { it.exerciseId == row })
+            val afterDelete = logged.after { workouts.deleteWorkout(w1) }
+            assertTrue(afterDelete.none { it.exerciseId == row })
+        } finally {
+            scope.coroutineContext[Job]?.cancel()
+        }
+    }
+
+    @Test
+    fun trendKeepsTheLatest20WorkoutsWithAValueOldestFirst() = runBlocking {
+        // 22 finished workouts, one per day. The 10th (index 9) has only 15-rep sets, which give
+        // no estimated one-rep max, so it is left out; that leaves 21 values, of which the latest 20 stay.
+        val day = 86_400_000L
+        val start = at(LocalDate.of(2025, 4, 1), 10)
+        for (i in 0 until 22) {
+            val sets = if (i == 9) listOf(s(40.0, 15)) else listOf(s(50.0 + i, 5))
+            finishedWorkout(start + i * day, 30, bench to sets)
+        }
+        val trend = progress.loggedExercises.first().single { it.exerciseId == bench }.trend
+        // 21 values (workouts 0..21 except 9), of which the latest 20 stay: workouts 1..21 except 9.
+        val expected = (0 until 22).filter { it != 9 }.takeLast(20).map { (50.0 + it) * (1 + 5 / 30.0) }
+        assertEquals(20, trend.size)
+        assertEquals(expected, trend)
+    }
+
+    /** The app's database on a file, built like SetlistDatabase.build (same journal mode). */
+    private fun openFileDatabase(name: String): SetlistDatabase =
+        Room.databaseBuilder(TestSupport.app, SetlistDatabase::class.java, name)
+            .addMigrations(*Migrations.ALL)
+            .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+            .build()
+
+    private suspend fun <T> timed(block: suspend () -> T): Pair<T, Long> {
+        val start = System.nanoTime()
+        val r = block()
+        return r to (System.nanoTime() - start) / 1_000_000
+    }
+
+    @Test
     fun largeDataset() = runBlocking {
-        clock.now = LargeDataset.END_MS
-        val data = LargeDataset.generate(db, workouts = 500, setsPerWorkout = 40, seed = 1)
-        assertEquals(20_000, data.setCount)
+        val name = "progress-perf-test.db"
+        TestSupport.app.deleteDatabase(name)
+        var fileDb = openFileDatabase(name)
+        try {
+            clock.now = LargeDataset.END_MS
+            val data = LargeDataset.generate(fileDb, workouts = 500, setsPerWorkout = 40, seed = 1)
+            assertEquals(20_000, data.setCount)
+            val counts = HashMap<Long, Int>()
+            fileDb.openHelper.readableDatabase.query(
+                "SELECT exerciseId, COUNT(*) FROM workout_exercises GROUP BY exerciseId",
+            ).use { c -> while (c.moveToNext()) counts[c.getLong(0)] = c.getInt(1) }
+            val mostUsed = counts.maxByOrNull { it.value }!!.key
 
-        val counts = HashMap<Long, Int>()
-        db.openHelper.readableDatabase.query(
-            "SELECT exerciseId, COUNT(*) FROM workout_exercises GROUP BY exerciseId",
-        ).use { c -> while (c.moveToNext()) counts[c.getLong(0)] = c.getInt(1) }
-        val mostUsed = counts.maxByOrNull { it.value }!!.key
+            class Repos(val db: SetlistDatabase) {
+                val progress = ProgressRepository(db, clock) { utc }
+                val workouts = WorkoutRepository(db, clock) { utc }
+            }
 
-        // Warm up every path once.
-        progress.loggedExercises.first()
-        progress.exerciseHistory(mostUsed).first()
-        progress.weeklyTotals().first()
-        workouts.finishedWorkouts.first()
+            // Cold: a freshly opened database for each flow, first call only.
+            suspend fun <T> cold(call: suspend (Repos) -> T): Pair<T, Long> {
+                fileDb.close()
+                fileDb = openFileDatabase(name)
+                val repos = Repos(fileDb)
+                return timed { call(repos) }
+            }
+            val (_, loggedCold) = cold { it.progress.loggedExercises.first() }
+            val (_, historyCold) = cold { it.progress.exerciseHistory(mostUsed).first() }
+            val (_, weeklyCold) = cold { it.progress.weeklyTotals().first() }
+            val (_, finishedCold) = cold { it.workouts.finishedWorkouts.first() }
 
-        var logged: List<LoggedExercise> = emptyList()
-        val loggedMs = measureTimeMillis { logged = progress.loggedExercises.first() }
-        var history: ExerciseHistory? = null
-        val historyMs = measureTimeMillis { history = progress.exerciseHistory(mostUsed).first() }
-        val weeklyMs = measureTimeMillis { progress.weeklyTotals().first() }
-        var finished = 0
-        val finishedMs = measureTimeMillis { finished = workouts.finishedWorkouts.first().size }
+            // Warm: the call after one earlier call on the same open database.
+            val repos = Repos(fileDb)
+            repos.progress.loggedExercises.first()
+            repos.progress.exerciseHistory(mostUsed).first()
+            repos.progress.weeklyTotals().first()
+            repos.workouts.finishedWorkouts.first()
+            val (logged, loggedMs) = timed { repos.progress.loggedExercises.first() }
+            val (history, historyMs) = timed { repos.progress.exerciseHistory(mostUsed).first() }
+            val (weekly, weeklyMs) = timed { repos.progress.weeklyTotals().first() }
+            val (finished, finishedMs) = timed { repos.workouts.finishedWorkouts.first() }
 
-        val report = "loggedExercises=${loggedMs}ms exerciseHistory=${historyMs}ms " +
-            "weeklyTotals=${weeklyMs}ms finishedWorkouts=${finishedMs}ms"
-        Log.i("Perf", report)
-        assertEquals(500, finished)
-        assertEquals(data.exerciseIds.size, logged.size)
-        assertTrue(history!!.points.size > 100)
-        assertTrue("loggedExercises too slow: $report", loggedMs < 1000)
-        assertTrue("exerciseHistory too slow: $report", historyMs < 500)
-        assertTrue("weeklyTotals too slow: $report", weeklyMs < 300)
-        assertTrue("finishedWorkouts too slow: $report", finishedMs < 500)
+            val report = "loggedExercises cold=${loggedCold}ms warm=${loggedMs}ms; " +
+                "exerciseHistory cold=${historyCold}ms warm=${historyMs}ms; " +
+                "weeklyTotals cold=${weeklyCold}ms warm=${weeklyMs}ms; " +
+                "finishedWorkouts cold=${finishedCold}ms warm=${finishedMs}ms"
+            Log.i("Perf", report)
+
+            // The workout in progress (and its unticked rows) appears nowhere.
+            assertEquals(500, finished.size)
+            assertTrue(finished.none { it.id == data.activeWorkoutId })
+            assertEquals(data.exerciseIds.toSet(), logged.map { it.exerciseId }.toSet())
+            assertTrue(logged.none { it.exerciseId == data.activeOnlyExerciseId })
+            assertTrue(logged.all { l -> l.trend.all { it < LargeDataset.ACTIVE_WEIGHT_KG } })
+            assertTrue(history!!.points.size > 100)
+            assertTrue(history.points.none { it.workoutId == data.activeWorkoutId })
+            assertTrue(history.points.all { p -> p.sets.none { it.weightKg == LargeDataset.ACTIVE_WEIGHT_KG } })
+            val finishedTimes = ArrayList<Pair<Long, Long>>()
+            fileDb.openHelper.readableDatabase.query(
+                "SELECT startedAt, finishedAt FROM workouts WHERE finishedAt IS NOT NULL",
+            ).use { c -> while (c.moveToNext()) finishedTimes += c.getLong(0) to c.getLong(1) }
+            assertEquals(weeklyTotals(finishedTimes, LocalDate.of(2025, 6, 15), utc, 12), weekly)
+
+            assertTrue("loggedExercises too slow: $report", loggedMs < 500)
+            assertTrue("exerciseHistory too slow: $report", historyMs < 250)
+            assertTrue("weeklyTotals too slow: $report", weeklyMs < 150)
+            assertTrue("finishedWorkouts too slow: $report", finishedMs < 250)
+        } finally {
+            fileDb.close()
+            TestSupport.app.deleteDatabase(name)
+        }
     }
 }
