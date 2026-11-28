@@ -6,7 +6,7 @@
 
 M1 to M5 are being built side by side. The logic and data of every milestone are merged; the screens are landing one by one.
 
-What works in the app on main today: start a workout (the app asks once for notification permission), see an ongoing notification with its name and time, add any exercise from a searchable picker (or create one with its own columns), type values on the numeric keypad, tick sets, finish, and see the workout in History. Create, edit, duplicate and delete routines on Home and start a workout from one. Home shows the weekly streak and the last workout. A reminder is posted at 20:00 on a day without a workout. The workout, its timer and every typed value survive a force stop (`scripts/verify-force-stop.py`). Under the surface and not yet on screen: placeholders and tick-fill, auto-calculation, unit settings, progress charts, personal record badges, backup export and import.
+What works in the app on main today: start a workout (the app asks once for notification permission), see an ongoing notification with its name and time, add any exercise from a searchable picker (or create one with its own columns), type values on the numeric keypad, tick sets, reorder exercises by dragging, remove them, swipe a set away, rename or discard the workout, finish, and see the workout in History. Create, edit, duplicate and delete routines on Home and start a workout from one. Home shows the weekly streak and the last workout. Progress shows workouts and time per week, every logged exercise with a trend line, and a graph per exercise with selectable metric and range, records and recent sets. A reminder is posted at 20:00 on a day without a workout. The workout, its timer and every typed value survive a force stop (`scripts/verify-force-stop.py`). Under the surface and not yet on screen: placeholders and tick-fill, auto-calculation, unit settings on the workout screen, personal record badges, backup export and import.
 
 Merged so far (each through the gate: full check, hands-on run where there is something to see, reviewer PASS):
 
@@ -17,11 +17,13 @@ Merged so far (each through the gate: full check, hands-on run where there is so
 | SAN-180, SAN-181 | M1 data: edit a workout in progress, placeholders, tick-fill; exercise library management |
 | SAN-182 | M1: ongoing workout notification, one-time permission request |
 | SAN-184 | M1: exercise picker with search, category filter and recents; create and manage exercises |
+| SAN-185 | M1: workout screen edit actions: drag reorder, move up and down, remove exercise, swipe-delete a set, rename, discard (third review round) |
 | SAN-189, SAN-190, SAN-191 | M2 logic and data: auto-calculation, entry formats and unit conversion, auto-calculation on save, unit settings |
 | Lead | An abandoned edit of a calculated value gives the cell back to the calculation; two-minute timeout per emulator test |
 | SAN-193 | M3 data: routines, start from a routine, repeat a workout, edit past workouts |
 | SAN-158, SAN-159 | M3: routines on Home, routine editor, start from a routine; weekly streak and last-workout line on Home |
 | SAN-164, SAN-165 | M4 logic and data: progress metrics, weekly totals, logged exercises, exercise history (fast with 500 workouts and 20,000 sets) |
+| SAN-162, SAN-163 | M4: Progress overview charts, exercise list with trend lines, exercise graph screen |
 | SAN-192, SAN-167 | M5 logic and data: personal records stored and kept right after edits, weekly streak, comparison line, skip-day rule |
 | SAN-171 | M5: skip-day reminder at 20:00 (delivery checked on the emulator with its clock set to 19:59) |
 | SAN-173 (data part) | M5 data: backup export and all-or-nothing import |
@@ -30,17 +32,18 @@ Merged so far (each through the gate: full check, hands-on run where there is so
 
 | Issue | Branch | Worker | State |
 | --- | --- | --- | --- |
-| SAN-185 Workout screen: reorder, remove, swipe-delete, rename, discard | `worktree-agent-ade3bdd9fc4ffca51` | implementer | Third attempt after two BLOCKs on drag reorder; the worker is chasing one test that failed 1 run in 5. Then review round 3. If it fails again the lead takes it over. |
-| SAN-162, SAN-163 Progress overview and exercise graph | `worktree-agent-a6ce9b70a3d76f0fd` | implementer | Reviewer PASS; applying follow-ups (axis labels clear of the line, single-point and empty ranges). Then the lead's full check, screenshots and merge. |
-| SAN-172, SAN-173 Settings screen with export and import | worker running | implementer | In progress |
+| SAN-160, SAN-161 History: list by month, workout detail, edit, delete, Save as routine, Repeat | `worktree-agent-af09138d5f2850796` | implementer | Reviewer PASS; applying follow-ups (empty added rows, removed columns that still hold values, seconds kept when editing times). Then the lead's full check, screenshots and merge. |
+| SAN-172, SAN-173 Settings screen with export and import | `worktree-agent-a383fad7782164a94` | implementer | Review round 1 BLOCK (an import was not refused while a workout is in progress), fixed; round 2 PASS; two small follow-ups, then the lead's gate. Backups no longer carry three phone-specific settings. |
+| SAN-170 Workout summary after finishing | `worktree-agent-aaff19548ea783a2f` | implementer | In progress |
+| SAN-174 to SAN-178 Release: signing, one-command build, upgrade check, no-INTERNET check, icon, README | `lead-release` | lead | Reviewer PASS; follow-ups applied (the key's fingerprint is pinned); full check running. The key exists in `~/setlist-release/`. |
 
 ## Next up
 
-1. After SAN-185 merges: SAN-186 (placeholders, tick-fill and notes on the workout screen, plus calculated values in italics, units from settings and Edit columns from the card menu) and SAN-187 (rest timer). Both touch `ui/workout`; run them in parallel only with clear file boundaries.
-2. M3 History: list grouped by month with record counts, workout detail and editing, delete, Save as routine, Repeat workout (SAN-160, SAN-161).
-3. M5 screens: celebrations (confetti, haptic, record badges; SAN-168) and the workout summary with the comparison line (SAN-170).
-4. M4: the lead's performance pass with the large dataset on the installed app (cold start under 2 s, smooth lists; SAN-166).
-5. M6: release keystore in `~/setlist-release/`, signed release build, icon, README for a non-developer, final checks.
+1. SAN-186: placeholders, tick-fill and notes on the workout screen, calculated values in italics, units from settings, Edit columns from the card menu, review follow-ups from SAN-185, five columns at 130% font scale.
+2. SAN-187: rest timer (per-exercise rest, plus and minus 15 s, Skip, vibration, notification in the background).
+3. SAN-168: celebrations (confetti, haptic, record badges on the workout screen), after SAN-186.
+4. SAN-166: the lead's performance pass with the large dataset on the installed app (cold start under 2 s, smooth lists).
+5. Final: full suite on main, release build from main, `docs/STATUS.md` begins with DONE.
 
 Tracker note: issues are moved to In Progress when a worker starts and to Done with the merge commit when merged. The In Review step is recorded in the table above rather than in Linear, to keep tracker traffic down.
 
@@ -79,6 +82,7 @@ All are in `docs/decisions/`:
 - 0007: the workout notification is a plain ongoing notification with a system chronometer, not a foreground service; permission is asked once, when a new workout starts.
 - 0008: product choices in M1: placeholder source and matching, name uniqueness, what counts as a used exercise, auto-calculation edge cases, the comparison table, record priority.
 - 0009: charts are drawn with Compose Canvas (no library); the backup is one hand-mapped JSON file, version 1, and an import restores exactly what was exported.
+- 0011 (with the release branch): release build signed with one key outside the repo, pinned by its public fingerprint; no code shrinking; version code from the commit count.
 - 0010: the skip-day reminder is decided once, when the 20:00 alarm fires, and never as a catch-up (a phone that is off at 20:00 gets none that day); a new exercise in a routine starts with 3 sets (1 to 20).
 
 ## How to run, test and build
