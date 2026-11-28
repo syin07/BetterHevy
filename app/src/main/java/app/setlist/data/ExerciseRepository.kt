@@ -1,6 +1,7 @@
 package app.setlist.data
 
 import androidx.room.withTransaction
+import app.setlist.core.AutoCalc
 import app.setlist.core.BuiltInExercises
 import app.setlist.core.Category
 import app.setlist.core.Clock
@@ -116,6 +117,19 @@ class ExerciseRepository(
             dao.insertColumns(
                 columns.mapIndexed { index, field -> ExerciseColumnEntity(id, field, index) },
             )
+            // Calculated values follow the new columns, in the workout in progress only.
+            val workoutDao = db.workoutDao()
+            for (set in workoutDao.getSetsOfExerciseInActiveWorkout(id)) {
+                val r = AutoCalc.recalculate(set.values(), set.autoMask, columns)
+                workoutDao.updateSet(
+                    set.copy(
+                        distanceM = r.values.distanceM,
+                        durationS = r.values.durationS,
+                        speedMps = r.values.speedMps,
+                        autoMask = r.autoMask,
+                    ),
+                )
+            }
         }
     }
 

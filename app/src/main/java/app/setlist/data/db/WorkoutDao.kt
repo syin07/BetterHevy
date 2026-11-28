@@ -158,6 +158,17 @@ abstract class WorkoutDao {
     @Query("UPDATE sets SET position = :position WHERE id = :id")
     abstract suspend fun setSetPosition(id: Long, position: Int)
 
+    /** Every set of [exerciseId] in the workout in progress (finishedAt null). */
+    @Query(
+        """
+        SELECT s.* FROM sets s
+        JOIN workout_exercises we ON we.id = s.workoutExerciseId
+        JOIN workouts w ON w.id = we.workoutId
+        WHERE we.exerciseId = :exerciseId AND w.finishedAt IS NULL
+        """,
+    )
+    abstract suspend fun getSetsOfExerciseInActiveWorkout(exerciseId: Long): List<SetEntity>
+
     @Update
     abstract suspend fun updateSet(set: SetEntity)
 

@@ -5,6 +5,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.core.app.ApplicationProvider
 import app.setlist.core.Clock
+import app.setlist.core.DistanceUnit
+import app.setlist.core.WeightUnit
 import app.setlist.data.db.SetlistDatabase
 import kotlinx.coroutines.runBlocking
 
@@ -24,6 +26,9 @@ object TestSupport {
             container.exercises.seedBuiltInsIfNeeded()
             // UI tests must never meet the system permission dialog.
             container.settings.setNotificationPermissionAsked()
+            // UI tests must not depend on the emulator's locale.
+            container.settings.setWeightUnit(WeightUnit.KG)
+            container.settings.setDistanceUnit(DistanceUnit.KM)
         }
     }
 

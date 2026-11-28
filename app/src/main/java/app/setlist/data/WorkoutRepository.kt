@@ -1,6 +1,7 @@
 package app.setlist.data
 
 import androidx.room.withTransaction
+import app.setlist.core.AutoCalc
 import app.setlist.core.Clock
 import app.setlist.core.FieldType
 import app.setlist.core.defaultWorkoutName
@@ -112,20 +113,39 @@ class WorkoutRepository(
     }
 
     /**
-     * Writes one field of one set, in SI units, or clears it with null. One column is
-     * updated, so quick edits to different fields of a row cannot overwrite each other.
+     * Writes one field of one set, in SI units, or clears it with null. Editing distance,
+     * duration or speed also re-derives the calculated third value (PRD 4.5), in the same
+     * transaction. Editing any other field changes only that field. Does nothing if the
+     * set no longer exists.
      */
-    suspend fun setField(setId: Long, field: FieldType, value: Double?) {
-        when (field) {
-            FieldType.WEIGHT -> dao.setWeightKg(setId, value)
-            FieldType.REPS -> dao.setReps(setId, value?.toInt())
-            FieldType.DISTANCE -> dao.setDistanceM(setId, value)
-            FieldType.DURATION -> dao.setDurationS(setId, value)
-            FieldType.SPEED, FieldType.PACE -> dao.setSpeedMps(setId, value)
-            FieldType.INCLINE -> dao.setInclinePct(setId, value)
-            FieldType.RPE -> dao.setRpe(setId, value)
+    suspend fun setField(setId: Long, field: FieldType, value: Double?) = db.withTransaction {
+        if (field !in AUTO_FIELDS) {
+            when (field) {
+                FieldType.WEIGHT -> dao.setWeightKg(setId, value)
+                FieldType.REPS -> dao.setReps(setId, value?.toInt())
+                FieldType.INCLINE -> dao.setInclinePct(setId, value)
+                FieldType.RPE -> dao.setRpe(setId, value)
+                else -> Unit
+            }
+            return@withTransaction
         }
+        val set = dao.getSet(setId) ?: return@withTransaction
+        val card = dao.getWorkoutExercise(set.workoutExerciseId) ?: return@withTransaction
+        val columns = dao.getColumns(card.exerciseId).map { it.field }
+        val result = AutoCalc.applyEdit(set.values(), set.autoMask, columns, field, value)
+        dao.updateSet(set.withResult(result))
     }
+
+    private fun SetEntity.withResult(r: AutoCalc.Result): SetEntity = copy(
+        weightKg = r.values.weightKg,
+        reps = r.values.reps,
+        distanceM = r.values.distanceM,
+        durationS = r.values.durationS,
+        speedMps = r.values.speedMps,
+        inclinePct = r.values.inclinePct,
+        rpe = r.values.rpe,
+        autoMask = r.autoMask,
+    )
 
     /**
      * Ticks or unticks a set. Ticking fills every empty field among the exercise's
@@ -150,15 +170,23 @@ class WorkoutRepository(
             null
         }
         var filled = set
+        var mask = set.autoMask
         for (field in columns) {
             if (filled.values()[field] == null) {
-                filled = filled.withField(field, placeholder?.get(field))
+                val fill = placeholder?.get(field)
+                filled = filled.withField(field, fill)
+                // A value filled from the placeholder counts as typed.
+                if (fill != null && field in AUTO_FIELDS) mask = mask and autoBit(field).inv()
             }
         }
         if (columns.all { filled.values()[it] == null }) return@withTransaction false
-        dao.updateSet(filled.copy(done = true, completedAt = clock.nowMillis()))
+        val calc = AutoCalc.recalculate(filled.values(), mask, columns)
+        dao.updateSet(filled.withResult(calc).copy(done = true, completedAt = clock.nowMillis()))
         true
     }
+
+    private fun autoBit(field: FieldType): Int =
+        1 shl (if (field == FieldType.PACE) FieldType.SPEED else field).ordinal
 
     private fun SetEntity.withField(field: FieldType, value: Double?): SetEntity = when (field) {
         FieldType.WEIGHT -> copy(weightKg = value)
@@ -229,4 +257,9 @@ class WorkoutRepository(
 
     /** Deletes a workout entirely, with its exercises and sets. */
     suspend fun deleteWorkout(workoutId: Long) = dao.deleteWorkout(workoutId)
+
+    private companion object {
+        /** Fields that take part in auto-calculation (PACE is a view of SPEED). */
+        val AUTO_FIELDS = setOf(FieldType.DISTANCE, FieldType.DURATION, FieldType.SPEED, FieldType.PACE)
+    }
 }
