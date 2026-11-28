@@ -1,0 +1,6 @@
+#!/bin/sh
+# Gradle wrapper with this machine's JDK 17 and Android SDK set up.
+# Use this instead of ./gradlew: ./gw :app:assembleDebug
+DIR="$(cd "$(dirname "$0")" && pwd)"
+. "$DIR/scripts/env.sh"
+exec "$DIR/gradlew" "$@"

@@ -1,0 +1,75 @@
+package app.setlist.data
+
+import androidx.room.withTransaction
+import app.setlist.core.BuiltInExercises
+import app.setlist.core.Category
+import app.setlist.core.Clock
+import app.setlist.core.FieldType
+import app.setlist.data.db.ExerciseColumnEntity
+import app.setlist.data.db.ExerciseEntity
+import app.setlist.data.db.SetlistDatabase
+import app.setlist.data.db.SettingEntity
+import app.setlist.data.model.Exercise
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+class ExerciseRepository(
+    private val db: SetlistDatabase,
+    private val clock: Clock,
+) {
+    private val dao = db.exerciseDao()
+
+    /** Every exercise, archived ones included, ordered by name. */
+    val exercises: Flow<List<Exercise>> =
+        dao.observeAll().map { list -> list.map { it.toModel() } }
+
+    suspend fun get(id: Long): Exercise? = dao.getWithColumns(id)?.toModel()
+
+    /** Finds an exercise by name, ignoring case. */
+    suspend fun findByName(name: String): Exercise? =
+        dao.findByName(name.trim())?.let { dao.getWithColumns(it.id)?.toModel() }
+
+    /**
+     * Creates an exercise. [columns] must hold 1 to 5 distinct fields.
+     * Returns null if the name is blank or already taken (ignoring case).
+     */
+    suspend fun create(name: String, category: Category, columns: List<FieldType>): Long? {
+        val trimmed = name.trim()
+        require(columns.size in FieldType.MIN_COLUMNS..FieldType.MAX_COLUMNS) { "1 to 5 columns" }
+        require(columns.toSet().size == columns.size) { "columns must be distinct" }
+        if (trimmed.isEmpty()) return null
+        return db.withTransaction {
+            if (dao.findByName(trimmed) != null) return@withTransaction null
+            insert(trimmed, category, columns)
+        }
+    }
+
+    /**
+     * Inserts the built-in library once (PRD 4.4). Safe to call on every start: it
+     * does nothing after the first successful run, so exercises the user renamed,
+     * archived or deleted are never brought back.
+     */
+    suspend fun seedBuiltInsIfNeeded() {
+        val settings = db.settingsDao()
+        if (settings.get(SettingsKeys.LIBRARY_SEEDED) != null) return
+        db.withTransaction {
+            if (settings.get(SettingsKeys.LIBRARY_SEEDED) != null) return@withTransaction
+            for (builtIn in BuiltInExercises.ALL) {
+                if (dao.findByName(builtIn.name) == null) {
+                    insert(builtIn.name, builtIn.category, builtIn.columns)
+                }
+            }
+            settings.put(SettingEntity(SettingsKeys.LIBRARY_SEEDED, "1"))
+        }
+    }
+
+    private suspend fun insert(name: String, category: Category, columns: List<FieldType>): Long {
+        val id = dao.insert(
+            ExerciseEntity(name = name, category = category, createdAt = clock.nowMillis()),
+        )
+        dao.insertColumns(
+            columns.mapIndexed { index, field -> ExerciseColumnEntity(id, field, index) },
+        )
+        return id
+    }
+}

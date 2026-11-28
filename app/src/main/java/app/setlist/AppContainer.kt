@@ -1,0 +1,36 @@
+package app.setlist
+
+import android.content.Context
+import app.setlist.core.Clock
+import app.setlist.data.ExerciseRepository
+import app.setlist.data.SettingsRepository
+import app.setlist.data.WorkoutRepository
+import app.setlist.data.db.SetlistDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * Manual dependency injection (PRD 3): one container owned by [SetlistApp], handed to
+ * view models through `appViewModel { }`.
+ */
+class AppContainer(
+    context: Context,
+    val database: SetlistDatabase = SetlistDatabase.build(context),
+    val clock: Clock = Clock.SYSTEM,
+) {
+    /** Lives as long as the process. Use it for work that must outlive a screen. */
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** All user-initiated database writes go through here, in order. */
+    val writes = WriteQueue(appScope)
+
+    val settings = SettingsRepository(database.settingsDao())
+    val exercises = ExerciseRepository(database, clock)
+    val workouts = WorkoutRepository(database, clock)
+
+    fun onAppStart() {
+        appScope.launch { exercises.seedBuiltInsIfNeeded() }
+    }
+}
