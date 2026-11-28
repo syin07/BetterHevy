@@ -2,6 +2,9 @@ package app.setlist.data
 
 import app.setlist.core.SetValues
 import app.setlist.data.db.ExerciseWithColumns
+import app.setlist.data.db.RoutineWithExercises
+import app.setlist.data.model.Routine
+import app.setlist.data.model.RoutineExercise
 import app.setlist.data.db.SetEntity
 import app.setlist.data.db.WorkoutEntity
 import app.setlist.data.db.WorkoutExerciseWithSets
@@ -76,4 +79,18 @@ internal fun WorkoutSummaryRow.toModel() = WorkoutSummary(
     finishedAt = finishedAt,
     exerciseCount = exerciseCount,
     prCount = prCount,
+)
+
+internal fun RoutineWithExercises.toModel() = Routine(
+    id = routine.id,
+    name = routine.name,
+    exercises = exercises.sortedWith(compareBy({ it.entry.position }, { it.entry.id })).map {
+        RoutineExercise(
+            exerciseId = it.entry.exerciseId,
+            name = it.exercise.name,
+            category = it.exercise.category,
+            columns = it.columns.sortedBy { c -> c.position }.map { c -> c.field },
+            setCount = it.entry.setCount,
+        )
+    },
 )

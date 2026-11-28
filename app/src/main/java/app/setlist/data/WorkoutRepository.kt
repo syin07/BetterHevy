@@ -270,6 +270,51 @@ class WorkoutRepository(
     /** Deletes a workout entirely, with its exercises and sets. */
     suspend fun deleteWorkout(workoutId: Long) = dao.deleteWorkout(workoutId)
 
+    /**
+     * Starts a workout from a routine: named after it, routineId set, one card per
+     * routine exercise in order with setCount empty rows. If a workout is already
+     * active, returns its id and changes nothing. Null if the routine does not exist.
+     */
+    suspend fun startFromRoutine(routineId: Long): Long? = db.withTransaction {
+        dao.getActive()?.let { return@withTransaction it.id }
+        val routine = db.routineDao().getWithExercises(routineId)?.toModel()
+            ?: return@withTransaction null
+        val id = startWorkout(routine.name, routineId)
+        routine.exercises.forEach { addExercise(id, it.exerciseId, it.setCount) }
+        id
+    }
+
+    /**
+     * Starts a new workout with the same name, exercises (in order) and set counts as
+     * [workoutId]. If a workout is already active, returns its id and changes nothing.
+     * Null if the source does not exist.
+     */
+    suspend fun repeatWorkout(workoutId: Long): Long? = db.withTransaction {
+        dao.getActive()?.let { return@withTransaction it.id }
+        val source = dao.getWorkout(workoutId) ?: return@withTransaction null
+        val cards = dao.getCardSetCounts(workoutId)
+        val id = startWorkout(source.name)
+        cards.forEach { addExercise(id, it.exerciseId, it.setCount.coerceIn(1, 20)) }
+        id
+    }
+
+    /**
+     * Changes a finished workout's start and end time. False, and nothing changes, when
+     * end is before start, when the workout does not exist, or when it is still active.
+     */
+    suspend fun setWorkoutTimes(workoutId: Long, startedAt: Long, finishedAt: Long): Boolean =
+        db.withTransaction {
+            if (finishedAt < startedAt) return@withTransaction false
+            val workout = dao.getWorkout(workoutId) ?: return@withTransaction false
+            if (workout.finishedAt == null) return@withTransaction false
+            dao.setTimes(workoutId, startedAt, finishedAt)
+            true
+        }
+
+    /** The most recently started finished workout, or null. */
+    val lastFinishedWorkout: Flow<WorkoutSummary?> =
+        dao.observeLastFinished().map { it?.toModel() }
+
     private companion object {
         /** Fields that take part in auto-calculation (PACE is a view of SPEED). */
         val AUTO_FIELDS = setOf(FieldType.DISTANCE, FieldType.DURATION, FieldType.SPEED, FieldType.PACE)

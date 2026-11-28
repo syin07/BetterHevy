@@ -55,3 +55,27 @@ data class WorkoutSnapshot(
     val workout: WorkoutWithExercises,
     val previousSets: Map<Long, List<SetEntity>>,
 )
+
+data class RoutineExerciseWithExercise(
+    @Embedded val entry: RoutineExerciseEntity,
+    @Relation(parentColumn = "exerciseId", entityColumn = "id")
+    val exercise: ExerciseEntity,
+    @Relation(parentColumn = "exerciseId", entityColumn = "exerciseId")
+    val columns: List<ExerciseColumnEntity>,
+)
+
+data class RoutineWithExercises(
+    @Embedded val routine: RoutineEntity,
+    @Relation(
+        entity = RoutineExerciseEntity::class,
+        parentColumn = "id",
+        entityColumn = "routineId",
+    )
+    val exercises: List<RoutineExerciseWithExercise>,
+)
+
+/** One exercise card of a workout and how many set rows it has. */
+data class CardSetCountRow(
+    val exerciseId: Long,
+    val setCount: Int,
+)
