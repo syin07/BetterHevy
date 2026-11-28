@@ -345,14 +345,46 @@ class AutoCalcRepositoryTest {
     @Test
     fun onAppStartInitialisesUnits() = runBlocking {
         val other = TestSupport.inMemoryDatabase()
+        val container = app.setlist.AppContainer(TestSupport.app, database = other)
         try {
-            val container = app.setlist.AppContainer(TestSupport.app, database = other)
             container.onAppStart()
             container.writes.drain()
             assertTrue(container.settings.get(SettingsKeys.WEIGHT_UNIT) != null)
             assertTrue(container.settings.get(SettingsKeys.DISTANCE_UNIT) != null)
         } finally {
+            // Stop the container's background readers (the notifier) before the
+            // database goes away, or a late read would crash the whole test run.
+            container.appScope.coroutineContext[kotlinx.coroutines.Job]?.let { job ->
+                job.cancel()
+                job.join()
+            }
             other.close()
         }
+    }
+
+    @Test
+    fun tickFillsACalculatedPlaceholderWhenTodayCannotDeriveIt() = runBlocking {
+        // Last time: distance and duration typed, speed calculated.
+        val runId = exercises.create("Hill sprint", app.setlist.core.Category.CARDIO, listOf(FieldType.DISTANCE, FieldType.DURATION, FieldType.SPEED))!!
+        val first = workouts.startWorkout()
+        workouts.addExercise(first, runId)
+        val s0 = workouts.getWorkout(first)!!.exercises.single().sets.single().id
+        workouts.setField(s0, FieldType.DISTANCE, 1000.0)
+        workouts.setField(s0, FieldType.DURATION, 300.0)
+        workouts.setDone(s0, true)
+        workouts.finishWorkout(first)
+
+        // The columns are then reduced to Speed only: nothing can be derived today.
+        exercises.setColumns(runId, listOf(FieldType.SPEED))
+        val second = workouts.startWorkout()
+        workouts.addExercise(second, runId)
+        val s1 = workouts.getWorkout(second)!!.exercises.single().sets.single()
+        assertEquals(1000.0 / 300.0, s1.placeholder!!.speedMps!!, 1e-9)
+
+        assertTrue(workouts.setDone(s1.id, true))
+        val stored = db.workoutDao().getSet(s1.id)!!
+        assertEquals(1000.0 / 300.0, stored.speedMps!!, 1e-9)
+        assertEquals("a value filled from the placeholder is typed", 0, stored.autoMask)
+        assertTrue(stored.done)
     }
 }

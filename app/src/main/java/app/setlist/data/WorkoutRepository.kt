@@ -171,19 +171,29 @@ class WorkoutRepository(
         }
         var filled = set
         var mask = set.autoMask
+        // Fields the previous row had calculated: derived below rather than copied.
+        val derivedThere = mutableListOf<FieldType>()
         for (field in columns) {
             if (filled.values()[field] == null) {
-                // A quantity the previous row calculated is not copied; it is derived below.
                 val calculatedThere = placeholder != null && AutoCalc.isAuto(placeholder.autoMask, field)
+                if (calculatedThere) derivedThere += field
                 val fill = if (calculatedThere) null else placeholder?.values()?.get(field)
                 filled = filled.withField(field, fill)
                 // A value filled from the placeholder counts as typed.
                 if (fill != null && field in AUTO_FIELDS) mask = mask and autoBit(field).inv()
             }
         }
-        if (columns.all { filled.values()[it] == null }) return@withTransaction false
         val calc = AutoCalc.recalculate(filled.values(), mask, columns)
-        dao.updateSet(filled.withResult(calc).copy(done = true, completedAt = clock.nowMillis()))
+        var result = filled.withResult(calc)
+        // If today's row cannot derive such a value (for example the columns changed
+        // since), the greyed value he saw is still what a tick fills in (PRD 4.3).
+        for (field in derivedThere) {
+            if (result.values()[field] == null) {
+                result = result.withField(field, placeholder?.values()?.get(field))
+            }
+        }
+        if (columns.all { result.values()[it] == null }) return@withTransaction false
+        dao.updateSet(result.copy(done = true, completedAt = clock.nowMillis()))
         true
     }
 
