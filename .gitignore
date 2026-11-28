@@ -22,3 +22,6 @@ keystore.properties
 
 # Screenshots taken during verification
 /screenshots/
+
+# Python bytecode from the scripts
+__pycache__/
