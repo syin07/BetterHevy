@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,7 @@ import app.setlist.ui.progress.ExerciseGraphScreen
 import app.setlist.ui.progress.ProgressScreen
 import app.setlist.ui.routines.RoutineEditorScreen
 import app.setlist.ui.settings.SettingsScreen
+import app.setlist.ui.summary.WorkoutSummaryScreen
 import app.setlist.ui.workout.ActiveWorkoutScreen
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -95,6 +97,10 @@ object Routes {
     /** One exercise's graph, full-screen above the Progress tab (PRD 4.7). */
     const val EXERCISE_GRAPH = "progress/exercise/{exerciseId}"
     fun exerciseGraph(exerciseId: Long) = "progress/exercise/$exerciseId"
+
+    /** The summary shown after finishing a workout (PRD 4.8). */
+    const val SUMMARY = "summary/{workoutId}"
+    fun summary(workoutId: Long) = "summary/$workoutId"
 }
 
 private data class Tab(val route: String, val label: String, val iconRes: Int, val tag: String)
@@ -141,6 +147,12 @@ fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = 
     val nav = rememberNavController()
     val rootVm = appViewModel { RootViewModel(it.workouts, it.writes) }
     val activeWorkout by rootVm.activeWorkout.collectAsStateWithLifecycle()
+    // The id of the workout the workout screen shows, kept after it finishes so the
+    // summary can open for it.
+    var lastActiveId by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(activeWorkout?.id) {
+        activeWorkout?.id?.let { lastActiveId = it }
+    }
 
     LaunchedEffect(openRequest) {
         when (openRequest) {
@@ -251,7 +263,23 @@ fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = 
                     onAddExercise = { nav.navigate(Routes.PICK_EXERCISE) { launchSingleTop = true } },
                     onFinished = {
                         nav.popBackStack(Routes.WORKOUT, inclusive = true)
-                        nav.navigateToTab(Routes.HISTORY)
+                        val id = lastActiveId
+                        if (id != null) {
+                            nav.navigate(Routes.summary(id)) { launchSingleTop = true }
+                        } else {
+                            nav.navigateToTab(Routes.HISTORY)
+                        }
+                    },
+                )
+            }
+            composable(
+                Routes.SUMMARY,
+                arguments = listOf(navArgument("workoutId") { type = NavType.LongType }),
+            ) { entry ->
+                WorkoutSummaryScreen(
+                    workoutId = entry.arguments?.getLong("workoutId") ?: 0L,
+                    onDone = {
+                        if (!nav.popBackStack(Routes.HOME, inclusive = false)) nav.navigateToTab(Routes.HOME)
                     },
                 )
             }

@@ -194,4 +194,18 @@ object TestTags {
     fun detailAddSet(exerciseIndex: Int) = "detail_add_set_$exerciseIndex"
     fun detailDeleteSet(exerciseIndex: Int, setIndex: Int) = "detail_delete_set_${exerciseIndex}_$setIndex"
     fun detailPr(exerciseIndex: Int, setIndex: Int) = "detail_pr_${exerciseIndex}_$setIndex"
+
+    // Workout summary.
+    const val SUMMARY_SCREEN = "summary_screen"
+    const val SUMMARY_DONE = "summary_done"
+    const val SUMMARY_NAME = "summary_name"
+    const val SUMMARY_DURATION = "summary_duration"
+    const val SUMMARY_SETS = "summary_sets"
+    const val SUMMARY_VOLUME = "summary_volume"
+    const val SUMMARY_DISTANCE = "summary_distance"
+    const val SUMMARY_RECORDS = "summary_records"
+    const val SUMMARY_RECORD_COUNT = "summary_record_count"
+    const val SUMMARY_COMPARISON = "summary_comparison"
+
+    fun summaryRecord(index: Int) = "summary_record_$index"
 }

@@ -84,7 +84,11 @@ class ThinPathTest {
             compose.waitForTag(TestTags.CONFIRM)
             compose.onNodeWithTag(TestTags.CONFIRM).performClick()
 
-            // The finished workout is listed in History.
+            // The summary appears; Done leaves it, and the finished workout is listed in History.
+            compose.waitForTag(TestTags.SUMMARY_DONE)
+            compose.onNodeWithTag(TestTags.SUMMARY_DONE).performClick()
+            compose.waitForTag(TestTags.TAB_HISTORY)
+            compose.onNodeWithTag(TestTags.TAB_HISTORY).performClick()
             compose.waitForTag(TestTags.HISTORY_ITEM)
             compose.waitFor(hasText(active.workout.name))
             compose.onNodeWithText("1 exercise", substring = true).assertIsDisplayed()
