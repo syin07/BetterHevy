@@ -35,6 +35,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -53,6 +55,7 @@ import app.setlist.ui.exercises.ExercisePickerScreen
 import app.setlist.ui.history.HistoryScreen
 import app.setlist.ui.home.HomeScreen
 import app.setlist.ui.progress.ProgressScreen
+import app.setlist.ui.routines.RoutineEditorScreen
 import app.setlist.ui.settings.SettingsScreen
 import app.setlist.ui.workout.ActiveWorkoutScreen
 import kotlinx.coroutines.flow.SharingStarted
@@ -71,6 +74,17 @@ object Routes {
 
     /** The exercise picker, full-screen above the active workout (PRD 4.3). */
     const val PICK_EXERCISE = "exercises/pick"
+
+    /** The routine editor; the id is -1 for a new routine (PRD 4.2). */
+    const val ROUTINE_EDITOR = "routines/edit/{id}"
+
+    /** The exercise picker opened from the routine editor; it hands the id back to the editor. */
+    const val PICK_ROUTINE_EXERCISE = "routines/pick"
+
+    fun routineEditor(routineId: Long?) = "routines/edit/${routineId ?: -1L}"
+
+    /** Key on the editor's back stack entry that carries the picked exercise id. */
+    const val PICKED_EXERCISE_KEY = "pickedExerciseId"
 }
 
 private data class Tab(val route: String, val label: String, val iconRes: Int, val tag: String)
@@ -182,7 +196,10 @@ fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = 
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         ) {
             composable(Routes.HOME) {
-                HomeScreen(onOpenWorkout = { nav.openWorkout() })
+                HomeScreen(
+                    onOpenWorkout = { nav.openWorkout() },
+                    onEditRoutine = { id -> nav.navigate(Routes.routineEditor(id)) { launchSingleTop = true } },
+                )
             }
             composable(Routes.HISTORY) { HistoryScreen() }
             composable(Routes.PROGRESS) { ProgressScreen() }
@@ -195,6 +212,31 @@ fun SetlistRoot(openRequest: String? = null, onOpenRequestHandled: () -> Unit = 
                         nav.popBackStack(Routes.WORKOUT, inclusive = true)
                         nav.navigateToTab(Routes.HISTORY)
                     },
+                )
+            }
+            composable(
+                Routes.ROUTINE_EDITOR,
+                arguments = listOf(navArgument("id") { type = NavType.LongType }),
+            ) { entry ->
+                val routineId = entry.arguments?.getLong("id")?.takeIf { it >= 0 }
+                val picked by entry.savedStateHandle
+                    .getStateFlow<Long?>(Routes.PICKED_EXERCISE_KEY, null)
+                    .collectAsStateWithLifecycle()
+                RoutineEditorScreen(
+                    routineId = routineId,
+                    onDone = { nav.popBackStack(Routes.ROUTINE_EDITOR, inclusive = true) },
+                    onPickExercise = { nav.navigate(Routes.PICK_ROUTINE_EXERCISE) { launchSingleTop = true } },
+                    pickedExercise = picked,
+                    onPickedConsumed = { entry.savedStateHandle[Routes.PICKED_EXERCISE_KEY] = null },
+                )
+            }
+            composable(Routes.PICK_ROUTINE_EXERCISE) {
+                ExercisePickerScreen(
+                    onPicked = { id ->
+                        nav.previousBackStackEntry?.savedStateHandle?.set(Routes.PICKED_EXERCISE_KEY, id)
+                        nav.popBackStack(Routes.PICK_ROUTINE_EXERCISE, inclusive = true)
+                    },
+                    onClose = { nav.popBackStack(Routes.PICK_ROUTINE_EXERCISE, inclusive = true) },
                 )
             }
             composable(Routes.PICK_EXERCISE) {

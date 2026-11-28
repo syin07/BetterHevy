@@ -56,4 +56,35 @@ object TestTags {
     fun columnDown(field: String) = "column_down_$field"
     fun columnRemove(field: String) = "column_remove_$field"
     fun columnAdd(field: String) = "column_add_$field"
+
+    // Home: streak line, last workout line, routines.
+    const val HOME_STREAK = "home_streak"
+    const val HOME_LAST_WORKOUT = "home_last_workout"
+    const val ROUTINES_HELP = "routines_help"
+    const val ROUTINE_NEW = "routine_new"
+    const val ROUTINE_SHEET = "routine_sheet"
+    const val ROUTINE_START = "routine_start"
+    const val ROUTINE_START_NOTE = "routine_start_note"
+    const val ROUTINE_MENU_EDIT = "routine_menu_edit"
+    const val ROUTINE_MENU_DUPLICATE = "routine_menu_duplicate"
+    const val ROUTINE_MENU_DELETE = "routine_menu_delete"
+
+    fun routineCard(name: String) = "routine_card_$name"
+    fun routineMenu(name: String) = "routine_menu_$name"
+
+    // Routine editor.
+    const val EDITOR_SCREEN = "routine_editor_screen"
+    const val EDITOR_NAME = "routine_editor_name"
+    const val EDITOR_SAVE = "routine_editor_save"
+    const val EDITOR_CANCEL = "routine_editor_cancel"
+    const val EDITOR_ADD_EXERCISE = "routine_editor_add_exercise"
+    const val EDITOR_ERROR = "routine_editor_error"
+
+    fun editorRow(index: Int) = "routine_editor_row_$index"
+    fun editorSets(index: Int) = "routine_editor_sets_$index"
+    fun editorMinus(index: Int) = "routine_editor_minus_$index"
+    fun editorPlus(index: Int) = "routine_editor_plus_$index"
+    fun editorUp(index: Int) = "routine_editor_up_$index"
+    fun editorDown(index: Int) = "routine_editor_down_$index"
+    fun editorRemove(index: Int) = "routine_editor_remove_$index"
 }
