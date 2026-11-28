@@ -90,6 +90,10 @@ class NoPermissionFlowTest {
             compose.onNodeWithTag(TestTags.WORKOUT_FINISH).performClick()
             compose.waitForTag(TestTags.CONFIRM)
             compose.onNodeWithTag(TestTags.CONFIRM).performClick()
+            compose.waitForTag(TestTags.SUMMARY_DONE)
+            compose.onNodeWithTag(TestTags.SUMMARY_DONE).performClick()
+            compose.waitForTag(TestTags.TAB_HISTORY)
+            compose.onNodeWithTag(TestTags.TAB_HISTORY).performClick()
             compose.waitForTag(TestTags.HISTORY_ITEM)
             assertNull(posted())
         }
