@@ -12,7 +12,7 @@ M0: Skeleton (lead alone). Not started. Orchestration setup is committed; no app
 
 ## Next up
 
-- Set up the Linear project "Setlist" with milestones M0 to M6 (detailed issues for M0, one coarse issue per checklist line for M1 to M6).
+- Set up the Linear project "BetterHevy" with milestones M0 to M6 (detailed issues for M0, one coarse issue per checklist line for M1 to M6).
 - M0 scaffold: Gradle build, Room schema and migration test harness, four-tab shell, thin end-to-end path, debug APK.
 
 Machine state checked on 2026-11-28 (Apple silicon Mac, Homebrew present):

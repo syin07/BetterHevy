@@ -1,4 +1,4 @@
-# Setlist: PRD
+# BetterHevy: PRD
 
 A personal workout logging app for one person, running on his Google Pixel phone.
 
