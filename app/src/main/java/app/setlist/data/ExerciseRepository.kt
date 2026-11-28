@@ -132,6 +132,7 @@ class ExerciseRepository(
                     ),
                 )
             }
+            RecordsUpdater(db).recompute(id)
         }
     }
 
