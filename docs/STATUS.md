@@ -89,6 +89,7 @@ All are in `docs/decisions/`:
 - 0007: the workout notification is a plain ongoing notification with a system chronometer, not a foreground service; permission is asked once, when a new workout starts.
 - 0008: product choices in M1: placeholder source and matching, name uniqueness, what counts as a used exercise, auto-calculation edge cases, the comparison table, record priority.
 - 0009: charts are drawn with Compose Canvas (no library); the backup is one hand-mapped JSON file, version 1, and an import restores exactly what was exported.
+- 0015: record badges and celebrations (decided by the data layer, one event per tick, nothing celebrated on reopen).
 - 0014: how performance was checked and what the numbers say (cold start well under 2 s; emulator frame times inconclusive).
 - 0013: choices in the workout screen (measured cell sizes, notes), the summary and the rest timer (alarm-usage vibration, silent notification, late alarms end silently).
 - 0012: choices in the History, Progress and Settings screens (edits saved at once, empty rows removed, phone-specific settings left out of backups, import refused during a workout).
