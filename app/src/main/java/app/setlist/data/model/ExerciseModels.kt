@@ -15,3 +15,17 @@ data class Exercise(
     /** Set columns in display order. */
     val columns: List<FieldType>,
 )
+
+data class ExerciseListItem(
+    val exercise: Exercise,
+    /** startedAt of the latest workout (finished or active) containing it, or null. */
+    val lastUsedAt: Long?,
+    /** True if it appears in any workout. Such an exercise cannot be deleted. */
+    val hasHistory: Boolean,
+)
+
+sealed interface NameResult {
+    data object Ok : NameResult
+    data object Blank : NameResult
+    data object Taken : NameResult
+}
