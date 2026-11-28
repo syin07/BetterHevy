@@ -39,7 +39,7 @@ Nothing below is merged yet.
 
 | Issue | Branch | State and next step |
 | --- | --- | --- |
-| SAN-168 Celebrations: confetti, haptic tick, record badges on the workout screen | `worktree-agent-a3d4f0184a381bb40` | Reviewer PASS; the worker is applying follow-ups and rebasing on the rest timer merge. Then the lead's full check, hands-on, screenshots and merge. |
+| SAN-168 Celebrations: confetti, haptic tick, record badges on the workout screen | `worktree-agent-a3d4f0184a381bb40` | Reviewer PASS twice (the trigger logic was reworked after round 1). Hands-on done by the lead (badge, confetti with Celebrations on, none with it off). The lead's full check failed once: `CelebrationsUiTest.aFastDoubleTapCelebratesOnce` timed out in the full suite; the worker is finding the cause. Then full check again, screenshots to the tracker, merge. |
 
 Merged most recently: SAN-187 (rest timer; 2c014b1), SAN-186 (workout screen fields; 3304aaf), SAN-170 (workout summary; 2ccea3b), SAN-160 and SAN-161 (History; 61b4e8c), SAN-172 and SAN-173 (Settings; ceb6f31), the M6 release work SAN-174 to SAN-178 (0b2d719). Release key: `~/setlist-release/` (the owner must copy that folder somewhere safe).
 
@@ -47,7 +47,7 @@ Merged most recently: SAN-187 (rest timer; 2c014b1), SAN-186 (workout screen fie
 
 1. Finish the branch above through the merge gate.
 2. Rest timer on a real phone: the vibration in the background cannot be tested on the emulator (it has no vibrator). This is one item for the owner's on-device pass.
-3. SAN-166: performance pass on the release build. First numbers with 500 workouts and 20,000 sets (import `scripts/make-large-backup.py` output through Settings): import about 5 s; cold start 0.4 to 1.5 s (0.4 to 0.6 s with an empty database). Scrolling frame times on the headless emulator are the same with an empty database as with the large one (about 60 ms median: the emulator renders in software), so they say nothing about the data; record this in a decision and rely on the timed emulator tests (History rows in 160 ms, detail in 0.5 s, Progress within 3 s).
+3. SAN-166 is checked (decision 0014): cold start 0.3 to 0.7 s with 500 workouts and 20,000 sets on the release build; screens open equally fast with a small and a large history; scrolling frame times cannot be measured reliably on the software-rendered emulator, so smooth scrolling on a real Pixel is on the owner's on-device list.
 4. Tracker: close SAN-149 and SAN-187 when the rest timer merges, SAN-168 with celebrations, SAN-166 after the performance pass, SAN-179 at the end.
 5. Docs: add celebrations to `docs/ARCHITECTURE.md`; log the performance method and numbers in a decision.
 6. Final: full suite on main, `scripts/verify-upgrade.py`, `scripts/release.sh` from clean main, then `docs/STATUS.md` begins with DONE.
@@ -89,6 +89,7 @@ All are in `docs/decisions/`:
 - 0007: the workout notification is a plain ongoing notification with a system chronometer, not a foreground service; permission is asked once, when a new workout starts.
 - 0008: product choices in M1: placeholder source and matching, name uniqueness, what counts as a used exercise, auto-calculation edge cases, the comparison table, record priority.
 - 0009: charts are drawn with Compose Canvas (no library); the backup is one hand-mapped JSON file, version 1, and an import restores exactly what was exported.
+- 0014: how performance was checked and what the numbers say (cold start well under 2 s; emulator frame times inconclusive).
 - 0013: choices in the workout screen (measured cell sizes, notes), the summary and the rest timer (alarm-usage vibration, silent notification, late alarms end silently).
 - 0012: choices in the History, Progress and Settings screens (edits saved at once, empty rows removed, phone-specific settings left out of backups, import refused during a workout).
 - 0011: release build signed with one key outside the repo, pinned by its public fingerprint; no code shrinking; version code from the commit count.
