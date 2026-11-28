@@ -4,28 +4,38 @@
 
 ## Current milestone
 
-M1: Workout logging. M0 (skeleton) is merged.
+M1: Workout logging, with the logic and data parts of M2, M4 and M5 running alongside it.
 
-What works in the app today: start a workout from Home, add Bench Press, type weight and reps, tick the set, finish, and see the workout in History. The workout, its timer and every typed value survive the app being force-stopped.
+What works in the app on main today: start a workout (the app asks once for notification permission), see an ongoing notification with the workout name and time, add Bench Press, type values on the numeric keypad, tick sets, finish, and see the workout in History. The workout, its timer and every typed value survive a force stop (`scripts/verify-force-stop.py` checks this).
+
+Merged so far (each through the gate: tests, hands-on run, reviewer PASS):
+
+| Issue | What |
+| --- | --- |
+| SAN-138 to 142 | M0 skeleton |
+| SAN-183, SAN-188 | Write path: ordered write queue, versioned snapshots, failed writes shown, force-stop check, numeric keypad for durations |
+| SAN-189, SAN-190 | Logic: auto-calculation; entry formats and unit conversion for all eight fields |
+| SAN-180, SAN-181 | Data layer: edit a workout in progress, placeholders, tick-fill; exercise library management |
+| SAN-182 | Ongoing workout notification, one-time permission request |
 
 ## In flight
 
 | Issue | Branch | Worker | State |
 | --- | --- | --- | --- |
-| SAN-183 Harden the write path, prep for parallel M1 work | `m1-prep` (worktree `.claude/worktrees/m1-prep`) | lead | Review round 2 (first round: BLOCK, fixed) |
-| SAN-188 Automated force-stop check | `san-188-force-stop` (based on `m1-prep`) | lead | Passes on the emulator; waits for `m1-prep` to merge, then review |
-| SAN-190 Entry formats and unit conversion (`FieldCodec`) | `worktree-agent-ab345d843853842c2` | implementer | Review round 2 (first round: BLOCK on pace format, fixed) |
-
-Merged so far: M0 (SAN-138 to 142, merge c11017d), SAN-189 auto-calculation logic (merge eb440fd).
+| SAN-185 Workout screen: reorder, remove, swipe-delete, rename, discard | `worktree-agent-ade3bdd9fc4ffca51` | implementer | Review round 1: BLOCK (drag reorder misbehaves with cards of different heights and in a scrolling list). Goes back to the worker. |
+| SAN-184 Exercise picker and management screens | `worktree-agent-ae377881cafb49be3` | implementer | In review |
+| SAN-191 Auto-calculation on save, unit settings (data) | worker running | implementer | In progress |
+| SAN-164 Progress metric calculations (core) | worker running | implementer | In progress |
+| SAN-192 Records, streak, comparison line, skip-day rule (core) | worker running | implementer | In progress |
 
 ## Next up
 
-Order for M1 (issue numbers are the detailed issues; each blocks one or more of the coarse lines SAN-143 to 151):
+1. M1 still to start: SAN-186 (placeholders, tick-fill and notes on the workout screen; after SAN-185 merges, same files) and SAN-187 (rest timer; after SAN-185).
+2. After SAN-184 and SAN-185 merge, the lead takes screenshots at default and 130% font scale and attaches them to the issues.
+3. M2 screens: Edit columns from the card menu (reuses `ColumnsEditor` from SAN-184), calculated values in italics, units read from settings (the workout screen still hard-codes metric).
+4. M3: routines (data, then screens), history detail and editing. M4 screens. M5 wiring. M6 release.
 
-1. After `m1-prep` merges, start three workers: SAN-180 (data: edit a workout in progress, placeholders, tick-fill), SAN-181 (data: exercise library management), SAN-182 (ongoing notification and one-time permission request).
-2. Then: SAN-184 (exercise picker and management screens, needs 181), SAN-185 (workout screen: reorder, remove, swipe-delete, rename, discard, needs 180), SAN-186 (placeholders, tick-fill and notes on screen, needs 180; same files as 185, so run it after 185), SAN-187 (rest timer, needs 181 and 182).
-3. Lead after SAN-190 merges: switch duration and pace cells to the numeric keypad (digits-only entry) in `SetFieldInput`.
-4. M2 wiring issues still to write: save sets through `AutoCalc` and show calculated values in italics (review notes are on SAN-155); Edit columns screen; unit settings feeding `UnitPrefs` (today the workout screen hard-codes metric).
+Tracker note: issues are moved to In Progress when a worker starts and to Done with the merge commit when merged. The In Review step is recorded in the table above rather than in Linear, to keep tracker traffic down.
 
 ## Blockers
 
@@ -53,9 +63,11 @@ All are in `docs/decisions/`:
 - 0001: stack, two Gradle modules, application id `app.setlist`, versions.
 - 0002: settings are stored in the database.
 - 0003: database commits are fully synced (TRUNCATE journal).
-- 0004: two headless emulators; emulator tests queue through `scripts/emu-test.sh`.
-- 0005: typed values are written at once through an ordered write queue.
-- 0006: product choices: empty exercise cards are dropped on finish; 65 built-in exercises; no Mobbin references; reopening lands on Home.
+- 0004: two headless emulators; emulator tests queue through `scripts/emu-test.sh` (kernel file lock).
+- 0005: typed values are written at once through an ordered write queue; cells follow versioned snapshots; an abandoned invalid edit restores the old value.
+- 0006: product choices: empty exercise cards are dropped on finish; 65 built-in exercises; no Mobbin references; reopening lands on Home; durations and paces are typed as digits on the numeric keypad; paces from 0:30 to 600:00 per km; limits on typed values; distance shows two decimals and speed one.
+
+Not yet written up as decision files (do this with the next docs pass): the workout notification is a plain ongoing notification with a system chronometer, not a foreground service; placeholders come from the most recent finished workout by start time, lowest card first, matched by set order; the comparison table entries for the summary line.
 
 ## How to run, test and build
 
