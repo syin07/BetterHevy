@@ -29,6 +29,12 @@ data class WorkoutWithExercises(
     val exercises: List<WorkoutExerciseWithSets>,
 )
 
+/** When an exercise was last used in a workout. */
+data class ExerciseUsageRow(
+    val exerciseId: Long,
+    val lastUsedAt: Long,
+)
+
 /** One row of the History list. */
 data class WorkoutSummaryRow(
     val id: Long,

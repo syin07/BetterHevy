@@ -11,6 +11,9 @@ import app.setlist.data.db.SetlistDatabase
 import app.setlist.data.db.SettingEntity
 import app.setlist.data.model.Exercise
 import kotlinx.coroutines.flow.Flow
+import app.setlist.data.model.ExerciseListItem
+import app.setlist.data.model.NameResult
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 class ExerciseRepository(
@@ -41,6 +44,63 @@ class ExerciseRepository(
         return db.withTransaction {
             if (dao.findByName(trimmed) != null) return@withTransaction null
             insert(trimmed, category, columns)
+        }
+    }
+
+    /** Used exercises first (latest lastUsedAt first), then never-used ones by name, ignoring case. */
+    fun observeLibrary(includeArchived: Boolean = false): Flow<List<ExerciseListItem>> =
+        combine(dao.observeAll(), dao.observeUsage()) { all, usage ->
+            val lastUsed = usage.associate { it.exerciseId to it.lastUsedAt }
+            all.asSequence()
+                .map { it.toModel() }
+                .filter { includeArchived || !it.archived }
+                .map { ExerciseListItem(it, lastUsed[it.id], hasHistory = it.id in lastUsed) }
+                .sortedWith(
+                    compareBy<ExerciseListItem> { it.lastUsedAt == null }
+                        .thenByDescending { it.lastUsedAt ?: 0L }
+                        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.exercise.name },
+                )
+                .toList()
+        }
+
+    /** Renames; trims. Renaming to the same name in a different case is Ok. */
+    suspend fun rename(id: Long, newName: String): NameResult {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return NameResult.Blank
+        return db.withTransaction {
+            val other = dao.findByName(trimmed)
+            if (other != null && other.id != id) return@withTransaction NameResult.Taken
+            dao.setName(id, trimmed)
+            NameResult.Ok
+        }
+    }
+
+    suspend fun setCategory(id: Long, category: Category) = dao.setCategory(id, category)
+
+    suspend fun setArchived(id: Long, archived: Boolean) = dao.setArchived(id, archived)
+
+    /** False, and nothing changes, if the exercise has history. */
+    suspend fun delete(id: Long): Boolean = db.withTransaction {
+        if (dao.countWorkoutUses(id) > 0) return@withTransaction false
+        dao.deleteById(id)
+        true
+    }
+
+    /** null = follow the default, 0 = Off, otherwise seconds. */
+    suspend fun setRestSeconds(id: Long, seconds: Int?) {
+        require(seconds == null || seconds >= 0) { "rest seconds must not be negative" }
+        dao.setRestSeconds(id, seconds)
+    }
+
+    /** Replaces the columns in one transaction. Never touches the sets table. */
+    suspend fun setColumns(id: Long, columns: List<FieldType>) {
+        require(columns.size in FieldType.MIN_COLUMNS..FieldType.MAX_COLUMNS) { "1 to 5 columns" }
+        require(columns.toSet().size == columns.size) { "columns must be distinct" }
+        db.withTransaction {
+            dao.deleteColumns(id)
+            dao.insertColumns(
+                columns.mapIndexed { index, field -> ExerciseColumnEntity(id, field, index) },
+            )
         }
     }
 
