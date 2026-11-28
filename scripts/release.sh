@@ -40,7 +40,7 @@ BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
 
 # The APK must be signed, and with the one release key.
 CERTS="$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK")" || fail "the APK is not signed"
-FINGERPRINT="$(printf '%s\n' "$CERTS" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
+FINGERPRINT="$(printf '%s\n' "$CERTS" | sed -n 's/^.*[Ss]igner.*certificate SHA-256 digest: //p' | head -1)"
 [ -n "$FINGERPRINT" ] || fail "could not read the signing certificate of the APK"
 if [ -f "$PINNED" ]; then
   [ "$FINGERPRINT" = "$(tr -d '[:space:]' < "$PINNED")" ] || fail "the APK is signed with a different key than earlier releases (see scripts/release-cert.sha256). Restore ~/setlist-release from your copy."
