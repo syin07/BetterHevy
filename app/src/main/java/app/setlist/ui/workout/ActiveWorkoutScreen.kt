@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -36,11 +37,13 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,7 +70,7 @@ fun ActiveWorkoutScreen(onClose: () -> Unit, onAddExercise: () -> Unit, onFinish
     val vm = appViewModel { ActiveWorkoutViewModel(it.workouts, it.writes) }
     val state by vm.state.collectAsStateWithLifecycle()
     val finishPrompt by vm.finishPrompt.collectAsStateWithLifecycle()
-    var confirmDiscard by remember { mutableStateOf(false) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(onBack = onClose)
 
@@ -167,7 +170,7 @@ fun ActiveWorkoutScreen(onClose: () -> Unit, onAddExercise: () -> Unit, onFinish
 
 @Composable
 private fun RenameDialog(currentName: String, onSave: (String) -> Unit, onCancel: () -> Unit) {
-    var text by remember { mutableStateOf(currentName) }
+    var text by rememberSaveable { mutableStateOf(currentName) }
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Workout name") },
@@ -194,7 +197,7 @@ private fun RenameDialog(currentName: String, onSave: (String) -> Unit, onCancel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WorkoutContent(
+internal fun WorkoutContent(
     detail: WorkoutDetail,
     version: Long,
     units: UnitPrefs,
@@ -218,8 +221,10 @@ private fun WorkoutContent(
     SideEffect { reorder.onSnapshot(version, storedIds) }
     val shownIds by rememberUpdatedState(shown.map { it.id })
     val moveCard by rememberUpdatedState(onMoveExercise)
-    var renaming by remember { mutableStateOf(false) }
-    var overflowOpen by remember { mutableStateOf(false) }
+    val edgePx = with(LocalDensity.current) { 48.dp.toPx() }
+    LaunchedEffect(reorder) { reorder.autoScroll(edgePx, edgePx / 4f) }
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    var overflowOpen by rememberSaveable { mutableStateOf(false) }
     if (renaming) {
         RenameDialog(
             currentName = detail.workout.name,
@@ -243,8 +248,9 @@ private fun WorkoutContent(
                 title = {
                     Column(
                         modifier = Modifier
+                            .widthIn(min = 48.dp)
                             .heightIn(min = 48.dp)
-                            .clickable { renaming = true }
+                            .clickable(onClickLabel = "Rename workout") { renaming = true }
                             .testTag(TestTags.WORKOUT_TITLE),
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -306,7 +312,7 @@ private fun WorkoutContent(
                             reorder.drag(amount.y)
                         },
                         onDragEnd = {
-                            reorder.end()?.let { (from, to) -> reorder.moveQueued(moveCard(from, to)) }
+                            reorder.end(shownIds)?.let { (from, to) -> reorder.moveQueued(moveCard(from, to)) }
                         },
                         onDragCancel = { reorder.cancel() },
                     )

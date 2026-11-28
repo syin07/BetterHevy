@@ -3,12 +3,14 @@ package app.setlist.ui
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
@@ -295,6 +297,122 @@ class WorkoutEditingUiTest {
                 container.writes.drain()
                 assertNull(container.workouts.getWorkout(workoutId))
             }
+        }
+    }
+
+    // ---- Drag reorder with cards of different heights and in a scrolling list (SAN-185 review) ----
+
+    private fun top(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+
+    private fun handleY(index: Int) =
+        compose.onNodeWithTag(TestTags.dragHandle(index)).fetchSemanticsNode().boundsInRoot.center.y
+
+    /** Presses the handle of card [index] and moves it by [dy] px in small steps, then lets go. */
+    private fun drag(index: Int, dy: Float, release: Boolean = true) {
+        val steps = (kotlin.math.abs(dy) / 30f).toInt().coerceAtLeast(1)
+        val stepDy = dy / steps
+        compose.onNodeWithTag(TestTags.dragHandle(index)).performTouchInput { down(center) }
+        repeat(steps) {
+            compose.onRoot().performTouchInput { moveBy(Offset(0f, stepDy)) }
+            compose.waitForIdle()
+        }
+        if (release) releaseDrag()
+    }
+
+    // The dragged card changes index mid-drag, so move and release through the root.
+    private fun releaseDrag() = compose.onRoot().performTouchInput { up() }
+
+    /** The card may still be settling after a swap; it must be on screen within a moment and stay so. */
+    private fun waitDisplayed(text: String) {
+        compose.waitUntil(3_000) { runCatching { compose.onNodeWithText(text).assertIsDisplayed() }.isSuccess }
+    }
+
+    private fun addSets(exerciseIndex: Int, count: Int) = runBlocking {
+        val cardId = detail().exercises[exerciseIndex].id
+        container.writes.run { repeat(count) { container.workouts.addSet(cardId) } }
+    }
+
+    @Test
+    fun draggingCardsOfDifferentHeightsPastEachOtherDoesNotFlipBack() {
+        addSets(1, 3) // Squat has four sets, the others one.
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openWorkout()
+            waitForTitles("Bench Press", "Squat", "Deadlift")
+
+            // Short card down past the tall one.
+            drag(0, top(TestTags.exerciseTitle(1)) - top(TestTags.exerciseTitle(0)) + 20f)
+            waitForTitles("Squat", "Bench Press", "Deadlift")
+            assertEquals(listOf("Squat", "Bench Press", "Deadlift"), storedNames())
+
+            // And back up again.
+            drag(1, -(top(TestTags.exerciseTitle(1)) - top(TestTags.exerciseTitle(0)) + 20f))
+            waitForTitles("Bench Press", "Squat", "Deadlift")
+            assertEquals(listOf("Bench Press", "Squat", "Deadlift"), storedNames())
+
+            // Tall card down past a short one, then up again.
+            drag(1, top(TestTags.exerciseTitle(2)) - top(TestTags.exerciseTitle(1)) + 20f)
+            waitForTitles("Bench Press", "Deadlift", "Squat")
+            assertEquals(listOf("Bench Press", "Deadlift", "Squat"), storedNames())
+            drag(2, -(top(TestTags.exerciseTitle(2)) - top(TestTags.exerciseTitle(1)) + 20f))
+            waitForTitles("Bench Press", "Squat", "Deadlift")
+            assertEquals(listOf("Bench Press", "Squat", "Deadlift"), storedNames())
+        }
+    }
+
+    private val eight = listOf(
+        "Bench Press", "Squat", "Deadlift", "Incline Bench Press",
+        "Chest Fly", "Barbell Row", "Lat Pulldown", "Face Pull",
+    )
+
+    private fun addFiveMoreCards() = runBlocking {
+        container.writes.run {
+            for (name in eight.drop(3)) {
+                container.workouts.addExercise(workoutId, container.exercises.findByName(name)!!.id)
+            }
+        }
+    }
+
+    @Test
+    fun draggingIntoAndOutOfTheFirstPositionInAScrollingListKeepsTheCardInView() {
+        addFiveMoreCards()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openWorkout()
+            waitForTitles("Bench Press", "Squat", "Deadlift")
+            val step = top(TestTags.exerciseTitle(1)) - top(TestTags.exerciseTitle(0))
+
+            // Card 1 up into position 0; Squat must stay on screen while it is held.
+            drag(1, -(step * 0.9f), release = false)
+            waitDisplayed("Squat")
+            releaseDrag()
+            waitForTitles("Squat", "Bench Press", "Deadlift")
+            assertEquals(eight.take(3).let { listOf(it[1], it[0], it[2]) } + eight.drop(3), storedNames())
+
+            // And out of position 0 again.
+            drag(0, step * 0.9f, release = false)
+            waitDisplayed("Squat")
+            releaseDrag()
+            waitForTitles("Bench Press", "Squat", "Deadlift")
+            assertEquals(eight, storedNames())
+        }
+    }
+
+    @Test
+    fun holdingACardNearTheBottomEdgeScrollsTheList() {
+        addFiveMoreCards()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openWorkout()
+            waitForTitles("Bench Press", "Squat", "Deadlift")
+            val rootBottom = compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom
+            drag(0, rootBottom - 40f - handleY(0), release = false)
+            // Held near the bottom edge: the list scrolls until the last card is reached.
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasText("Face Pull")).fetchSemanticsNodes().isNotEmpty()
+            }
+            releaseDrag()
+            compose.waitForIdle()
+            val names = storedNames()
+            assertEquals(eight.sorted(), names.sorted())
+            assertTrue("Bench Press moved down", names.indexOf("Bench Press") > 0)
         }
     }
 }
