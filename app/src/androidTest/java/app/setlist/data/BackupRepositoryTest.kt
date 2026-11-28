@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -255,6 +256,61 @@ class BackupRepositoryTest {
         assertEquals(61.23496995.toBits(), (d.getValue("sets")[0][5] as Double).toBits())
         assertEquals("Done \"w\"", workouts[0][1])
         assertTrue(d.getValue("settings").any { it[0] == "default_rest_seconds" && it[1] == "120" })
+    }
+
+    private val localSettings = mapOf(
+        "skip_day_last_posted" to "2026-01-02",
+        "skip_day_last_evaluated" to "2026-01-03",
+        "notification_permission_asked" to "1",
+    )
+
+    private fun setLocal(db: SetlistDatabase, values: Map<String, String>) {
+        for ((k, v) in values) sql(db, "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", k, v)
+    }
+
+    private fun storedLocal(db: SetlistDatabase): Map<String, String> =
+        dump(db).getValue("settings").filter { it[0] in localSettings.keys }.associate { it[0] as String to it[1] as String }
+
+    @Test
+    fun exportLeavesDeviceLocalKeysOut() {
+        seedFull(source)
+        setLocal(source, localSettings)
+        val text = String(exportBytes(sourceBackup), Charsets.UTF_8)
+        for (key in localSettings.keys) assertFalse(key, text.contains(key))
+        assertTrue(text.contains("default_rest_seconds"))
+    }
+
+    @Test
+    fun importIgnoresDeviceLocalKeysInTheFileAndKeepsThisPhonesValues() {
+        seedFull(source)
+        val text = String(exportBytes(sourceBackup), Charsets.UTF_8)
+        val extra = localSettings.entries.joinToString(",") { "{\"key\":\"${it.key}\",\"value\":\"from-file\"}" }
+        val edited = text.replace("\"settings\":[", "\"settings\":[$extra,")
+        assertTrue(edited != text)
+        val mine = mapOf(
+            "skip_day_last_posted" to "2027-05-06",
+            "skip_day_last_evaluated" to "2027-05-07",
+            "notification_permission_asked" to "1",
+        )
+        setLocal(target, mine)
+        assertTrue(import(targetBackup, edited.toByteArray()) is ImportResult.Success)
+        assertEquals(mine, storedLocal(target))
+    }
+
+    @Test
+    fun importKeepsThisPhonesDeviceLocalValuesWhenTheFileHasNone() {
+        seedFull(source)
+        setLocal(target, localSettings)
+        assertTrue(import(targetBackup, exportBytes(sourceBackup)) is ImportResult.Success)
+        assertEquals(localSettings, storedLocal(target))
+        // Nothing appears that this phone did not have.
+        val empty = TestSupport.inMemoryDatabase()
+        try {
+            assertTrue(import(BackupRepository(empty, clock), exportBytes(sourceBackup)) is ImportResult.Success)
+            assertTrue(storedLocal(empty).isEmpty())
+        } finally {
+            empty.close()
+        }
     }
 
     @Test

@@ -35,6 +35,7 @@ import app.setlist.waitFor
 import app.setlist.waitForTag
 import app.setlist.waitUntilGone
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -407,6 +408,79 @@ class SettingsTest {
         }
         assertTrue(a.exists())
         assertFalse(b.exists())
+    }
+
+    @Test
+    fun anImportIsRefusedWhenAWorkoutBecameActiveAfterPicking() {
+        logWorkout("Kept")
+        val vm = newViewModel()
+        val f = file("late-workout.json")
+        export(vm, f)
+        logWorkout("Added after export")
+        vm.onImportPicked(uri(f))
+        runBlocking { container.writes.run { container.workouts.startWorkout() } }
+        val before = dump()
+        vm.confirmImport()
+        assertEquals(SettingsViewModel.WORKOUT_ACTIVE_MESSAGE, message(vm))
+        assertEquals(before, dump())
+    }
+
+    @Test
+    fun importFromIsRefusedWhileAWorkoutIsActive() {
+        logWorkout("Kept")
+        val vm = newViewModel()
+        val f = file("active.json")
+        export(vm, f)
+        runBlocking { container.writes.run { container.workouts.startWorkout() } }
+        val before = dump()
+        vm.importFrom(uri(f))
+        assertEquals(SettingsViewModel.WORKOUT_ACTIVE_MESSAGE, message(vm))
+        assertEquals(before, dump())
+    }
+
+    @Test
+    fun aSwitchFallsBackToTheStoredValueWhenItsWriteFails() {
+        val db = container.database.openHelper.writableDatabase
+        db.execSQL(
+            "CREATE TRIGGER fail_celebrations BEFORE INSERT ON settings WHEN NEW.key = 'celebrations_enabled' " +
+                "BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+        val vm = newViewModel()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val job = scope.launch { vm.state.collect { } }
+        try {
+            runBlocking { withTimeout(10_000) { vm.state.first { it.loaded && it.celebrations } } }
+            vm.setCelebrations(false)
+            runBlocking { withTimeout(10_000) { vm.state.first { !it.celebrations } } }
+            drain()
+            runBlocking { withTimeout(10_000) { vm.state.first { it.celebrations } } }
+            assertTrue(runBlocking { container.settings.celebrationsEnabled() })
+        } finally {
+            job.cancel()
+            db.execSQL("DROP TRIGGER IF EXISTS fail_celebrations")
+        }
+    }
+
+    @Test
+    fun theSkipDayAlarmFollowsAnImportedSetting() {
+        val vm = newViewModel()
+        val f = file("skip-off.json")
+        export(vm, f)
+        val text = f.readText()
+        val on = "{\"key\":\"skip_day_enabled\",\"value\":\"1\"}"
+        assertTrue(text.contains(on))
+        f.writeText(text.replace(on, "{\"key\":\"skip_day_enabled\",\"value\":\"0\"}"))
+        val scheduler = SkipDayScheduler(context, container.settings, container.clock)
+        runBlocking { scheduler.sync() }
+        assertTrue(scheduler.isScheduled())
+        try {
+            vm.importFrom(uri(f))
+            assertTrue(message(vm).startsWith("Backup restored"))
+            assertFalse(runBlocking { container.settings.skipDayEnabled() })
+            compose.waitUntil(10_000) { !scheduler.isScheduled() }
+        } finally {
+            scheduler.cancel()
+        }
     }
 
     @Test

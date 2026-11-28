@@ -6,7 +6,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -45,7 +47,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.setlist.BuildConfig
 import app.setlist.core.DistanceUnit
 import app.setlist.core.WeightUnit
@@ -65,7 +70,13 @@ fun SettingsScreen() {
         SettingsViewModel.current = vm
         onDispose { if (SettingsViewModel.current === vm) SettingsViewModel.current = null }
     }
-    LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    // Collected only while started, so a message is not used up while the app is in the background.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(vm, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.messages.collect { snackbar.showSnackbar(it) }
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -80,6 +91,13 @@ fun SettingsScreen() {
         topBar = { TopAppBar(title = { Text("Settings") }) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
+        if (!state.loaded) {
+            // Nothing interactive until the stored values have arrived.
+            Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return@Scaffold
+        }
         Column(
             Modifier
                 .padding(padding)
@@ -291,7 +309,7 @@ private fun ActionRow(
 
 @Composable
 private fun RestDialog(initialSeconds: Int, onSave: (Int) -> Unit, onCancel: () -> Unit) {
-    var seconds by remember {
+    var seconds by rememberSaveable {
         mutableIntStateOf(
             initialSeconds.coerceIn(SettingsViewModel.MIN_REST_SECONDS, SettingsViewModel.MAX_REST_SECONDS),
         )

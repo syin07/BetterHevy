@@ -48,6 +48,16 @@ object SettingsKeys {
 }
 
 /**
+ * Keys that describe this phone, not the user's data. They are left out of a backup, ignored
+ * when a file contains them, and kept as they are on this phone by an import.
+ */
+val DEVICE_LOCAL_KEYS: Set<String> = setOf(
+    SettingsKeys.SKIP_DAY_LAST_POSTED,
+    SettingsKeys.SKIP_DAY_LAST_EVALUATED,
+    SettingsKeys.NOTIFICATION_PERMISSION_ASKED,
+)
+
+/**
  * Key-value settings stored in the database, so they are covered by the same
  * backup and export as everything else.
  */

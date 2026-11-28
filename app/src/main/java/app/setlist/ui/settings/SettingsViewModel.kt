@@ -20,12 +20,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.time.Instant
 import java.time.ZoneId
 
@@ -36,6 +41,8 @@ data class SettingsState(
     val celebrations: Boolean = true,
     val skipDay: Boolean = true,
     val workoutActive: Boolean = false,
+    /** False until the stored values have arrived; nothing is shown before that. */
+    val loaded: Boolean = false,
     /** An export or import is running. */
     val busy: Boolean = false,
     /** A picked backup file waiting for the user's confirmation. */
@@ -68,13 +75,19 @@ class SettingsViewModel(
         settings.skipDayEnabled,
         container.workouts.activeWorkout.map { it != null },
     ) { units, rest, celebrations, skipDay, active ->
-        SettingsState(units, rest, celebrations, skipDay, active)
+        SettingsState(units, rest, celebrations, skipDay, active, loaded = true)
     }
 
     val state: StateFlow<SettingsState> = combine(
         stored, celebrationsTapped, skipDayTapped, busy, pendingImport,
     ) { s, c, k, b, p ->
-        s.copy(celebrations = c ?: s.celebrations, skipDay = k ?: s.skipDay, busy = b, pendingImport = p)
+        s.copy(
+            celebrations = c ?: s.celebrations,
+            skipDay = k ?: s.skipDay,
+            busy = b,
+            // A confirmation goes away when a workout becomes active.
+            pendingImport = if (s.workoutActive) null else p,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsState())
 
     fun setWeightUnit(unit: WeightUnit) {
@@ -92,12 +105,31 @@ class SettingsViewModel(
 
     fun setCelebrations(enabled: Boolean) {
         celebrationsTapped.value = enabled
-        writes.post { settings.setCelebrationsEnabled(enabled) }
+        val seq = writes.post { settings.setCelebrationsEnabled(enabled) }
+        clearTappedWhenDone(seq, celebrationsTapped, enabled, settings.celebrationsEnabled)
     }
 
     fun setSkipDay(enabled: Boolean) {
         skipDayTapped.value = enabled
-        writes.post(write = { settings.setSkipDayEnabled(enabled) }, then = { container.skipDay.onSettingChanged() })
+        val seq = writes.post(write = { settings.setSkipDayEnabled(enabled) }, then = { container.skipDay.onSettingChanged() })
+        clearTappedWhenDone(seq, skipDayTapped, enabled, settings.skipDayEnabled)
+    }
+
+    /**
+     * Once write [seq] has completed, success or failure, the switch falls back to the stored
+     * value. On success it first waits (briefly) for the stored value to arrive, so it does not flicker.
+     */
+    private fun clearTappedWhenDone(
+        seq: Long,
+        tapped: MutableStateFlow<Boolean?>,
+        enabled: Boolean,
+        storedFlow: Flow<Boolean>,
+    ) {
+        viewModelScope.launch {
+            writes.completedFlow.first { it >= seq }
+            withTimeoutOrNull(500) { storedFlow.first { it == enabled } }
+            if (tapped.value == enabled) tapped.value = null
+        }
     }
 
     /** The suggested file name for a new backup, from today's date. */
@@ -117,7 +149,7 @@ class SettingsViewModel(
                 // Typed values still queued are part of the backup.
                 writes.drain()
                 withContext(Dispatchers.IO) {
-                    val out = resolver.openOutputStream(uri, "wt") ?: throw IOException("no stream")
+                    val out = openForWriting(uri)
                     try {
                         out.use { container.backup.export(it) }
                     } catch (e: Throwable) {
@@ -134,6 +166,24 @@ class SettingsViewModel(
                 busy.value = false
             }
         }
+    }
+
+    /** Opens [uri] truncating it; some providers refuse "wt", so "w" is tried once. If neither opens, the empty document is deleted. */
+    private fun openForWriting(uri: Uri): OutputStream {
+        val stream = try {
+            resolver.openOutputStream(uri, "wt")
+        } catch (e: Exception) {
+            try {
+                resolver.openOutputStream(uri, "w")
+            } catch (e2: Exception) {
+                null
+            }
+        }
+        if (stream == null) {
+            deletePartial(uri)
+            throw IOException("could not open the destination")
+        }
+        return stream
     }
 
     private fun deletePartial(uri: Uri) {
@@ -169,14 +219,19 @@ class SettingsViewModel(
         if (!busy.compareAndSet(expect = false, update = true)) return Job().also { it.complete() }
         return container.appScope.launch {
             try {
+                // Read the whole file first, outside the queue, so a slow provider holds nothing up.
+                val bytes = withContext(Dispatchers.IO) { readFile(uri) }
                 val result = writes.run {
-                    withContext(Dispatchers.IO) {
-                        val input = resolver.openInputStream(uri) ?: throw IOException("no stream")
-                        input.use { container.backup.import(it) }
+                    // The import replaces the workout being logged, so it is refused while one exists.
+                    if (container.workouts.getActiveWorkout() != null) {
+                        null
+                    } else {
+                        container.backup.import(ByteArrayInputStream(bytes))
                     }
                 }
                 messageChannel.trySend(
                     when (result) {
+                        null -> WORKOUT_ACTIVE_MESSAGE
                         is ImportResult.Success -> {
                             celebrationsTapped.value = null
                             skipDayTapped.value = null
@@ -191,6 +246,8 @@ class SettingsViewModel(
                 )
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: TooLarge) {
+                messageChannel.trySend("That file is too large to be a Setlist backup.")
             } catch (e: IOException) {
                 messageChannel.trySend("That file could not be read.")
             } catch (e: SecurityException) {
@@ -203,6 +260,23 @@ class SettingsViewModel(
         }
     }
 
+    private class TooLarge : IOException()
+
+    private fun readFile(uri: Uri): ByteArray {
+        val input = resolver.openInputStream(uri) ?: throw IOException("no stream")
+        input.use {
+            val out = ByteArrayOutputStream()
+            val chunk = ByteArray(64 * 1024)
+            while (true) {
+                val n = it.read(chunk)
+                if (n < 0) break
+                if (out.size() + n > MAX_IMPORT_BYTES) throw TooLarge()
+                out.write(chunk, 0, n)
+            }
+            return out.toByteArray()
+        }
+    }
+
     override fun onCleared() {
         if (current === this) current = null
     }
@@ -211,10 +285,13 @@ class SettingsViewModel(
         const val MIN_REST_SECONDS = 15
         const val MAX_REST_SECONDS = 600
         const val REST_STEP_SECONDS = 15
+        const val WORKOUT_ACTIVE_MESSAGE = "Finish or discard your workout before importing a backup."
+        private const val MAX_IMPORT_BYTES = 64 * 1024 * 1024
 
         /**
-         * The view model of the Settings screen on show, so emulator tests can hand it a picked
-         * file the way the system picker's callback does. Set and cleared by the screen.
+         * Test hook, not for production code: the view model of the Settings screen on show, so
+         * emulator tests can hand it a picked file the way the system picker's callback does.
+         * Set and cleared by the screen.
          */
         @Volatile
         var current: SettingsViewModel? = null
