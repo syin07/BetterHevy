@@ -1,7 +1,9 @@
 package app.setlist.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -300,6 +302,88 @@ class RoutinesTest {
             line.assertTextContains("1 exercise", substring = true)
         }
         assertNotNull(runBlocking { container.workouts.lastFinishedWorkout.first() })
+    }
+
+    /** Inserts a finished workout row with exact times. */
+    private fun insertFinished(name: String, startedAt: Long, finishedAt: Long) = runBlocking {
+        container.writes.run {
+            container.database.workoutDao().insertWorkout(
+                app.setlist.data.db.WorkoutEntity(name = name, startedAt = startedAt, finishedAt = finishedAt),
+            )
+        }
+    }
+
+    @Test
+    fun streakCountsASundayLateEveningAndTheCurrentWeek() {
+        val zone = ZoneId.systemDefault()
+        val monday = LocalDate.now(zone).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val sunday = monday.minusDays(1).atTime(23, 30).atZone(zone).toInstant().toEpochMilli()
+        insertFinished("Sunday night", sunday - TimeUnit.MINUTES.toMillis(45), sunday)
+        launch {
+            // Last week only: the streak counts back from last week.
+            compose.waitForTag(TestTags.HOME_STREAK)
+            compose.onNodeWithTag(TestTags.HOME_STREAK).assertTextContains("1 week streak")
+        }
+        val now = System.currentTimeMillis()
+        insertFinished("This week", now - TimeUnit.MINUTES.toMillis(30), now - 1000)
+        launch {
+            compose.waitForTag(TestTags.HOME_STREAK)
+            compose.waitUntil(5_000) { compose.onAllNodes(hasText("2 week streak")).fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    @Test
+    fun systemBackWithChangesAsksToDiscard() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitForTag(TestTags.START_WORKOUT)
+            compose.onNodeWithTag(TestTags.ROUTINE_NEW).performClick()
+            compose.waitForTag(TestTags.EDITOR_SCREEN)
+            compose.onNodeWithTag(TestTags.EDITOR_NAME).performTextInput("Temp")
+            compose.onNodeWithTag(TestTags.EDITOR_NAME).assertTextContains("Temp")
+            compose.waitForIdle()
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForTag(TestTags.CONFIRM)
+            compose.onNodeWithText("Discard changes?").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun theDraftSurvivesRecreation() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitForTag(TestTags.START_WORKOUT)
+            compose.onNodeWithTag(TestTags.ROUTINE_NEW).performClick()
+            compose.waitForTag(TestTags.EDITOR_SCREEN)
+            compose.onNodeWithTag(TestTags.EDITOR_NAME).performTextInput("Kept")
+            compose.onNodeWithTag(TestTags.EDITOR_ADD_EXERCISE).performClick()
+            pick("Squat")
+            compose.waitForTag(TestTags.editorRow(0))
+            scenario.recreate()
+            compose.waitForTag(TestTags.editorRow(0))
+            compose.onNodeWithTag(TestTags.EDITOR_NAME).assertTextContains("Kept")
+            compose.onNodeWithText("Squat").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun stepperIsClampedAtOneAndTwenty() {
+        seedRoutine("Push", "Bench Press" to 1, "Squat" to 20)
+        launch {
+            openMenu("Push", TestTags.ROUTINE_MENU_EDIT)
+            compose.waitForTag(TestTags.editorRow(1))
+            compose.onNodeWithTag(TestTags.editorMinus(0)).assertIsNotEnabled()
+            compose.onNodeWithTag(TestTags.editorPlus(0)).assertIsEnabled()
+            compose.onNodeWithTag(TestTags.editorPlus(1)).assertIsNotEnabled()
+            compose.onNodeWithTag(TestTags.editorMinus(1)).assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun duplicateKeepsExercisesAndSetCounts() {
+        seedRoutine("Push", "Bench Press" to 4, "Squat" to 2)
+        launch { openMenu("Push", TestTags.ROUTINE_MENU_DUPLICATE) ; compose.waitForTag(TestTags.routineCard("Push copy")) }
+        val (a, b) = storedRoutines()
+        assertEquals(a.exercises.map { it.exerciseId to it.setCount }, b.exercises.map { it.exerciseId to it.setCount })
+        assertEquals(listOf(4, 2), b.exercises.map { it.setCount })
     }
 }
 

@@ -73,7 +73,22 @@ class RoutineEditorViewModel(
                     draft = original
                     persist()
                     publish()
+                    dropMissingExercises()
                 }
+            }
+        }
+    }
+
+    /**
+     * Drops draft rows whose exercise no longer exists (deleted elsewhere). Called when the
+     * editor resumes, which also covers a draft restored after process death.
+     */
+    fun dropMissingExercises() {
+        viewModelScope.launch {
+            val ids = draft.exercises.map { it.exerciseId }.distinct()
+            val missing = ids.filter { exercises.get(it) == null }.toSet()
+            if (missing.isNotEmpty()) {
+                change { d -> d.copy(exercises = d.exercises.filter { it.exerciseId !in missing }) }
             }
         }
     }

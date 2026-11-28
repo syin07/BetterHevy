@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
@@ -43,6 +43,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -84,8 +86,11 @@ fun RoutineEditorScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(pickedExercise) {
-        if (pickedExercise != null) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.dropMissingExercises() }
+    // A pick that arrives before the routine has loaded waits; it is consumed once the editor is ready.
+    val isReady = state is EditorState.Ready
+    LaunchedEffect(pickedExercise, isReady) {
+        if (pickedExercise != null && isReady) {
             vm.addExercise(pickedExercise)
             onPickedConsumed()
         }
@@ -145,7 +150,11 @@ fun RoutineEditorScreen(
             if (ready.error) {
                 item(key = "error") {
                     Text(
-                        "The routine could not be saved. Check the name and try again.",
+                        if (draft.name.isBlank()) {
+                            "Give the routine a name, then try again."
+                        } else {
+                            "This routine or one of its exercises no longer exists."
+                        },
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.testTag(TestTags.EDITOR_ERROR),
@@ -232,8 +241,9 @@ private fun ExerciseRow(
                     "${exercise.setCount} ${if (exercise.setCount == 1) "set" else "sets"}",
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
+                    maxLines = 1,
                     modifier = Modifier
-                        .width(64.dp)
+                        .widthIn(min = 64.dp)
                         .testTag(TestTags.editorSets(index))
                         .semantics { contentDescription = "${exercise.setCount} sets for ${exercise.name}" },
                 )

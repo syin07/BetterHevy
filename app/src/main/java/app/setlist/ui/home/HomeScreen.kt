@@ -40,7 +40,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.setlist.R
@@ -56,11 +58,15 @@ import app.setlist.data.model.WorkoutSummary
 import app.setlist.platform.rememberNotificationPermissionGate
 import app.setlist.ui.common.TestTags
 import app.setlist.ui.common.appViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -79,13 +85,19 @@ class HomeViewModel(
         routineRepo.routines.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Consecutive weeks with a finished workout; null until the first load. */
-    val streak: StateFlow<Int?> = workouts.finishedWorkouts
-        .map { list ->
+    private val today = MutableStateFlow(currentDate())
+
+    /** Re-reads the date; called when Home resumes so the streak is right after midnight. */
+    fun refreshToday() {
+        today.value = currentDate()
+    }
+
+    private fun currentDate(): LocalDate =
+        Instant.ofEpochMilli(clock.nowMillis()).atZone(ZoneId.systemDefault()).toLocalDate()
+
+    val streak: StateFlow<Int?> = combine(workouts.finishedWorkouts, today) { list, todayDate ->
             val zone = ZoneId.systemDefault()
-            weeklyStreak(
-                list.map { Instant.ofEpochMilli(it.finishedAt).atZone(zone).toLocalDate() },
-                Instant.ofEpochMilli(clock.nowMillis()).atZone(zone).toLocalDate(),
-            )
+            weeklyStreak(list.map { Instant.ofEpochMilli(it.finishedAt).atZone(zone).toLocalDate() }, todayDate)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -107,7 +119,17 @@ class HomeViewModel(
         if (routineStartPending) return
         routineStartPending = true
         writes.post(
-            write = { workouts.startFromRoutine(routineId) },
+            write = {
+                try {
+                    workouts.startFromRoutine(routineId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Reported to the user; returning null lets `then` reset the pending flag.
+                    writes.report(e)
+                    null
+                }
+            },
             then = { id ->
                 routineStartPending = false
                 if (id != null) onStarted()
@@ -151,6 +173,7 @@ fun HomeScreen(onOpenWorkout: () -> Unit, onEditRoutine: (routineId: Long?) -> U
     val routines by vm.routines.collectAsStateWithLifecycle()
     val streak by vm.streak.collectAsStateWithLifecycle()
     val last by vm.lastWorkout.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshToday() }
 
     // Which routine's sheet or delete dialog is open (0 = none). Survives recreation.
     var sheetId by rememberSaveable { mutableLongStateOf(0L) }
@@ -162,7 +185,14 @@ fun HomeScreen(onOpenWorkout: () -> Unit, onEditRoutine: (routineId: Long?) -> U
         onResumeAfterRecreation = {
             val id = pendingRoutine
             pendingRoutine = 0L
-            if (id != 0L) vm.startFromRoutine(id, onOpenWorkout) else vm.startOrResume(onOpenWorkout)
+            if (id != 0L) {
+                vm.startFromRoutine(id) {
+                    sheetId = 0L
+                    onOpenWorkout()
+                }
+            } else {
+                vm.startOrResume(onOpenWorkout)
+            }
         },
     )
 
