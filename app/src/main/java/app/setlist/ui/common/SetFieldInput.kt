@@ -36,6 +36,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import app.setlist.core.FieldCodec
 import app.setlist.core.FieldType
@@ -76,6 +78,8 @@ private val SetFieldFilter = InputTransformation {
  * @param calculated the value was auto-calculated, not typed (PRD 4.5): it is shown in
  *   italics, and an abandoned edit hands the cell back to the calculation instead of
  *   writing the old number back as if it had been typed.
+ * @param fontSize overrides the text size (rows with many columns use a smaller one).
+ * @param horizontalPadding space between the cell's edge and its text.
  */
 @Composable
 fun SetFieldInput(
@@ -91,6 +95,8 @@ fun SetFieldInput(
     enabled: Boolean = true,
     testTag: String? = null,
     description: String? = null,
+    fontSize: TextUnit = TextUnit.Unspecified,
+    horizontalPadding: Dp = 6.dp,
 ) {
     fun display(si: Double?, u: UnitPrefs): String = si?.let { FieldCodec.format(field, it, u) } ?: ""
 
@@ -161,6 +167,7 @@ fun SetFieldInput(
             color = colors.onSurface,
             textAlign = TextAlign.Center,
             fontStyle = if (calculated) FontStyle.Italic else FontStyle.Normal,
+            fontSize = if (fontSize != TextUnit.Unspecified) fontSize else MaterialTheme.typography.bodyLarge.fontSize,
         ),
     )
 
@@ -239,7 +246,7 @@ fun SetFieldInput(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.surface)
-                    .padding(horizontal = 6.dp, vertical = 12.dp),
+                    .padding(horizontal = horizontalPadding, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (state.text.isEmpty() && placeholder != null) {

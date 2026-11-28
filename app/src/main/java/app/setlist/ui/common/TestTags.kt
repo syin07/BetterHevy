@@ -208,4 +208,12 @@ object TestTags {
     const val SUMMARY_COMPARISON = "summary_comparison"
 
     fun summaryRecord(index: Int) = "summary_record_$index"
+
+    // Placeholders, notes and column editing on the workout screen (SAN-186).
+    const val WORKOUT_NOTE = "workout_note"
+    const val MENU_EDIT_COLUMNS = "menu_edit_columns"
+
+    fun exerciseNote(exerciseIndex: Int) = "exercise_note_$exerciseIndex"
+
+    fun columnHeader(exerciseIndex: Int, field: String) = "column_header_${exerciseIndex}_$field"
 }

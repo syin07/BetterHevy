@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,7 @@ import app.setlist.core.UnitPrefs
 import app.setlist.core.formatClock
 import app.setlist.data.model.WorkoutDetail
 import app.setlist.ui.common.TestTags
+import app.setlist.ui.common.appContainer
 import app.setlist.ui.common.appViewModel
 import app.setlist.ui.common.rememberElapsedSeconds
 
@@ -69,7 +71,7 @@ import app.setlist.ui.common.rememberElapsedSeconds
  */
 @Composable
 fun ActiveWorkoutScreen(onClose: () -> Unit, onAddExercise: () -> Unit, onFinished: () -> Unit) {
-    val vm = appViewModel { ActiveWorkoutViewModel(it.workouts, it.writes) }
+    val vm = appViewModel { ActiveWorkoutViewModel(it.workouts, it.writes, it.exercises, it.settings) }
     val state by vm.state.collectAsStateWithLifecycle()
     val finishPrompt by vm.finishPrompt.collectAsStateWithLifecycle()
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
@@ -82,7 +84,7 @@ fun ActiveWorkoutScreen(onClose: () -> Unit, onAddExercise: () -> Unit, onFinish
         is ActiveWorkoutState.Active -> WorkoutContent(
             detail = s.detail,
             version = s.version,
-            units = UnitPrefs.METRIC,
+            units = s.units,
             onMoveExercise = vm::moveExercise,
             onRemoveExercise = vm::removeExercise,
             onDeleteSet = vm::deleteSet,
@@ -94,6 +96,9 @@ fun ActiveWorkoutScreen(onClose: () -> Unit, onAddExercise: () -> Unit, onFinish
             onAddSet = vm::addSet,
             onSetField = vm::setField,
             onSetDone = vm::setDone,
+            onWorkoutNote = vm::setWorkoutNote,
+            onExerciseNote = vm::setExerciseNote,
+            onEditColumns = vm::setColumns,
         )
     }
 
@@ -214,10 +219,14 @@ internal fun WorkoutContent(
     onAddSet: (workoutExerciseId: Long) -> Unit,
     onSetField: (setId: Long, field: FieldType, value: Double?) -> Long,
     onSetDone: (setId: Long, done: Boolean) -> Unit,
+    onWorkoutNote: (String) -> Long = { 0L },
+    onExerciseNote: (workoutExerciseId: Long, note: String) -> Long = { _, _ -> 0L },
+    onEditColumns: (exerciseId: Long, columns: List<FieldType>) -> Unit = { _, _ -> },
 ) {
+    val writes = appContainer().writes
     val elapsed by rememberElapsedSeconds(detail.workout.startedAt)
     val listState = rememberLazyListState()
-    val reorder = remember(listState) { CardReorderState(listState) }
+    val reorder = remember(listState) { CardReorderState(listState, headerItems = 1) }
     val shown = reorder.shown(detail.exercises)
     val storedIds = detail.exercises.map { it.id }
     SideEffect {
@@ -228,7 +237,7 @@ internal fun WorkoutContent(
     val moveCard by rememberUpdatedState(onMoveExercise)
     // A card that disappears while it is held (for example removed elsewhere) ends the drag.
     LaunchedEffect(shownIds) {
-        reorder.draggedId?.let { if (it !in shownIds) reorder.cancel() }
+        reorder.draggedId?.let { if (it !in shownIds) reorder.cancel(it) }
     }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var overflowOpen by rememberSaveable { mutableStateOf(false) }
@@ -306,9 +315,19 @@ internal fun WorkoutContent(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().padding(padding).imePadding(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item(key = "workout_note") {
+                NoteField(
+                    stored = detail.workout.note,
+                    version = version,
+                    placeholder = "Workout note",
+                    onChange = onWorkoutNote,
+                    writeSeqNow = { writes.posted },
+                    testTag = TestTags.WORKOUT_NOTE,
+                )
+            }
             itemsIndexed(shown, key = { _, exercise -> exercise.id }) { index, exercise ->
                 val dragged = reorder.draggedId == exercise.id
                 val dragHandle = Modifier.pointerInput(exercise.id) {
@@ -317,20 +336,25 @@ internal fun WorkoutContent(
                             val down = awaitFirstDown(requireUnconsumed = false)
                             // Consuming the press keeps the list from also scrolling with the finger.
                             down.consume()
-                            reorder.start(exercise.id, shownIds)
+                            if (!reorder.start(exercise.id, shownIds)) {
+                                // Another handle owns the drag: this finger does nothing.
+                                waitForUpOrCancellation()
+                                return@awaitEachGesture
+                            }
                             val finished = drag(down.id) { change ->
-                                reorder.drag(change.positionChangeIgnoreConsumed().y)
+                                reorder.drag(exercise.id, change.positionChangeIgnoreConsumed().y)
                                 change.consume()
                             }
                             if (finished) {
-                                reorder.end(shownIds)?.let { (from, to) -> reorder.moveQueued(moveCard(from, to)) }
+                                reorder.end(exercise.id, shownIds)
+                                    ?.let { (from, to) -> reorder.moveQueued(moveCard(from, to)) }
                             } else {
-                                reorder.cancel()
+                                reorder.cancel(exercise.id)
                             }
                         }
                     } finally {
                         // The card left the composition mid-gesture: do not leave a drag behind.
-                        if (reorder.draggedId == exercise.id) reorder.cancel()
+                        reorder.cancel(exercise.id)
                     }
                 }
                 ExerciseCard(
@@ -348,6 +372,8 @@ internal fun WorkoutContent(
                     onAddSet = { onAddSet(exercise.id) },
                     onSetField = onSetField,
                     onSetDone = onSetDone,
+                    onNote = { onExerciseNote(exercise.id, it) },
+                    onEditColumns = { onEditColumns(exercise.exerciseId, it) },
                 )
             }
             item(key = "add_exercise") {

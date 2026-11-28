@@ -27,6 +27,7 @@ internal fun ExerciseMenu(
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
+    onEditColumns: () -> Unit,
     onRemove: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -54,6 +55,14 @@ internal fun ExerciseMenu(
                 onMoveDown()
             },
             modifier = Modifier.testTag(TestTags.MENU_MOVE_DOWN),
+        )
+        DropdownMenuItem(
+            text = { Text("Edit columns") },
+            onClick = {
+                open = false
+                onEditColumns()
+            },
+            modifier = Modifier.testTag(TestTags.MENU_EDIT_COLUMNS),
         )
         DropdownMenuItem(
             text = { Text("Remove exercise") },
