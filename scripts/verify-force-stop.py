@@ -27,15 +27,38 @@ ACTIVITY = f"{PACKAGE}/.MainActivity"
 KILLED_FOR_SECONDS = 8
 
 
-def adb(*args: str) -> str:
-    result = subprocess.run([ADB, "-s", SERIAL, *args], capture_output=True, text=True, check=True)
+DUMP = "/sdcard/setlist-ui.xml"
+
+
+def adb(*args: str, check: bool = True) -> str:
+    """Runs one adb command with a time limit, so a stuck device cannot hang the check."""
+    try:
+        result = subprocess.run(
+            [ADB, "-s", SERIAL, *args], capture_output=True, text=True, check=check, timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"FAIL: adb {' '.join(args)} did not finish in 30 s")
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f"FAIL: adb {' '.join(args)}: {error.stderr.strip()}")
     return result.stdout
 
 
 def nodes():
-    """Every node on screen as (text, content description, centre x, centre y)."""
-    adb("shell", "uiautomator", "dump", "/sdcard/setlist-ui.xml")
-    root = ET.fromstring(adb("shell", "cat", "/sdcard/setlist-ui.xml"))
+    """Every node on screen as (text, content description, centre x, centre y).
+
+    The dump file is deleted first and the dump must report success, so a failed
+    dump can never be answered from an older screen (for example the one from
+    before the force stop).
+    """
+    for _ in range(10):
+        adb("shell", "rm", "-f", DUMP)
+        dumped = adb("shell", "uiautomator", "dump", DUMP, check=False)
+        if "dumped to" in dumped:
+            break
+        time.sleep(0.5)
+    else:
+        raise SystemExit("FAIL: could not read the screen (uiautomator dump kept failing)")
+    root = ET.fromstring(adb("shell", "cat", DUMP))
     found = []
     for node in root.iter("node"):
         match = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
@@ -115,8 +138,11 @@ def main() -> int:
 
     before = timer_seconds()
     adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "rm", "-f", DUMP)
     time.sleep(KILLED_FOR_SECONDS)
-    adb("shell", "am", "start", "-W", "-n", ACTIVITY, "--es", "app.setlist.OPEN", "workout")
+    # A plain reopen, as from the launcher: Home offers to resume the workout.
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    tap("Resume workout", 1.0)
     find("Weight, set 1")
 
     failures = []

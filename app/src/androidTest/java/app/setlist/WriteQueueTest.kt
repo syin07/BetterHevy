@@ -120,4 +120,12 @@ class WriteQueueTest {
         assertEquals("still running", queue.run { "still running" })
         assertTrue(withTimeout(5_000) { queue.failures.first() } is StackOverflowError)
     }
+
+    @Test
+    fun aWriteThatCancelsItselfDoesNotStopTheQueue() = runBlocking {
+        queue.post { withTimeout(10) { delay(5_000) } } // throws TimeoutCancellationException
+        queue.post { throw kotlinx.coroutines.CancellationException("gave up") }
+        assertEquals("still running", queue.run { "still running" })
+        assertEquals(3L, queue.completed)
+    }
 }

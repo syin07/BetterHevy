@@ -28,9 +28,9 @@ if [ "${SETLIST_EMU_LOCKED:-}" != "1" ]; then
     }
     # Keep holding the lock until the test run itself has ended.
     $SIG{INT} = $SIG{TERM} = "IGNORE";
-    my $rc = system(@ARGV);
+    my $rc = system { $ARGV[0] } @ARGV;
     exit($rc == -1 ? 1 : ($rc & 127) ? 128 + ($rc & 127) : $rc >> 8);
-  ' "$LOCK_HOME/emu-test.flock" "$0" "$@"
+  ' "$LOCK_HOME/emu-test.flock" "$DIR/emu-test.sh" "$@"
 fi
 
 # Start (or create) the emulator while holding the lock, so two runs cannot both do it.

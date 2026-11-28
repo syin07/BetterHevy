@@ -197,6 +197,27 @@ class SetFieldInputTest {
     }
 
     @Test
+    fun anAbandonedEditAfterAnEarlierOutsideWriteGoesBackToThatValue() {
+        showField()
+        // The value arrives from outside (as tick-fill does) before the field is touched.
+        queue.post {
+            stored = 60.0
+            changes.emit(Unit)
+        }
+        compose.waitUntil(5_000) { text() == "60" }
+        val field = compose.onNodeWithTag("field")
+        field.performTextReplacement("6") // valid, written
+        settle()
+        compose.waitUntil(5_000) { stored == 6.0 }
+        field.performTextReplacement("6..") // abandoned
+        compose.onNodeWithTag("leave").performClick()
+
+        compose.waitUntil(5_000) { text() == "60" }
+        settle()
+        assertEquals(60.0, stored!!, 0.0)
+    }
+
+    @Test
     fun leavingTheFieldWithValidTextKeepsIt() {
         stored = 60.0
         showField()
