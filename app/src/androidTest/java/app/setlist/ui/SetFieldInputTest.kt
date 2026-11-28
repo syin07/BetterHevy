@@ -48,11 +48,20 @@ class SetFieldInputTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val queue = WriteQueue(scope)
-    private val changes = MutableSharedFlow<Unit>(replay = 1).also { it.tryEmit(Unit) }
+    // Never suspends the emitter: a queued write must not wait for the UI to collect,
+    // or a test thread blocked in settle() would deadlock with the write queue.
+    private val changes = MutableSharedFlow<Unit>(
+        replay = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    ).also { it.tryEmit(Unit) }
 
     @Volatile private var stored: Double? = null
     @Volatile private var writeDelayMillis = 0L
     @Volatile private var failNextWrite = false
+
+    /** When set, the fake store behaves like auto-calculation: a cleared cell is refilled with this. */
+    @Volatile private var calculatedValue: Double? = null
+    @Volatile private var storedIsCalculated = false
 
     @After
     fun tearDown() = scope.cancel()
@@ -63,24 +72,33 @@ class SetFieldInputTest {
             failNextWrite = false
             error("disk full")
         }
-        stored = value
-        changes.emit(Unit)
+        val refill = calculatedValue
+        if (value == null && refill != null) {
+            stored = refill
+            storedIsCalculated = true
+        } else {
+            stored = value
+            storedIsCalculated = false
+        }
+        changes.tryEmit(Unit)
     }
 
     private fun showField() {
-        val snapshots = queue.versioned(changes) { stored }
+        // The calculated flag travels in the same snapshot as the value, as autoMask does in the app.
+        val snapshots = queue.versioned(changes) { stored to storedIsCalculated }
         compose.setContent {
-            val snapshot by snapshots.collectAsState(Versioned(0L, stored))
+            val snapshot by snapshots.collectAsState(Versioned(0L, stored to storedIsCalculated))
             val focusManager = LocalFocusManager.current
             Column {
                 Button(onClick = { focusManager.clearFocus() }, modifier = Modifier.testTag("leave")) { Text("Leave") }
                 SetFieldInput(
                     field = FieldType.WEIGHT,
-                    value = snapshot.value,
+                    value = snapshot.value.first,
                     version = snapshot.version,
                     units = UnitPrefs.METRIC,
                     onValueChange = ::write,
                     writeSeqNow = { queue.posted },
+                    calculated = snapshot.value.second,
                     testTag = "field",
                 )
             }
@@ -163,7 +181,7 @@ class SetFieldInputTest {
         // Something else stores 60 meanwhile (as tick-fill will).
         queue.post {
             stored = 60.0
-            changes.emit(Unit)
+            changes.tryEmit(Unit)
         }
         settle()
         compose.onNodeWithTag("leave").performClick()
@@ -186,7 +204,7 @@ class SetFieldInputTest {
         field.performTextReplacement("7..") // now invalid
         queue.post { // an outside write lands after the field's own
             stored = 80.0
-            changes.emit(Unit)
+            changes.tryEmit(Unit)
         }
         settle()
         compose.onNodeWithTag("leave").performClick()
@@ -202,7 +220,7 @@ class SetFieldInputTest {
         // The value arrives from outside (as tick-fill does) before the field is touched.
         queue.post {
             stored = 60.0
-            changes.emit(Unit)
+            changes.tryEmit(Unit)
         }
         compose.waitUntil(5_000) { text() == "60" }
         val field = compose.onNodeWithTag("field")
@@ -215,6 +233,75 @@ class SetFieldInputTest {
         compose.waitUntil(5_000) { text() == "60" }
         settle()
         assertEquals(60.0, stored!!, 0.0)
+    }
+
+    @Test
+    fun anAbandonedEditOfACalculatedValueGivesTheCellBackToTheCalculation() {
+        // The cell shows a calculated 12; the store recalculates whenever it is cleared.
+        calculatedValue = 12.0
+        stored = 12.0
+        storedIsCalculated = true
+        showField()
+        compose.waitUntil(5_000) { text() == "12" }
+        val field = compose.onNodeWithTag("field")
+
+        field.performTextReplacement("5") // a valid first keystroke: stored as typed
+        settle()
+        compose.waitUntil(5_000) { stored == 5.0 && !storedIsCalculated }
+        field.performTextReplacement("5..") // abandoned
+        compose.onNodeWithTag("leave").performClick()
+
+        // Not "12 as a typed number": the cell is cleared and the calculation refills it.
+        compose.waitUntil(5_000) { text() == "12" }
+        settle()
+        assertEquals(12.0, stored!!, 0.0)
+        assertEquals(true, storedIsCalculated)
+    }
+
+    @Test
+    fun aTypedValueStillOnItsWayIsNotMistakenForACalculatedOne() {
+        calculatedValue = 12.0
+        stored = 12.0
+        storedIsCalculated = true
+        showField()
+        compose.waitUntil(5_000) { text() == "12" }
+        val field = compose.onNodeWithTag("field")
+
+        // He types 13 over the calculated 12 and leaves; the write is slow.
+        writeDelayMillis = 400
+        field.performTextReplacement("13")
+        compose.onNodeWithTag("leave").performClick()
+        // He comes straight back, before the snapshot with 13 has arrived (the cell
+        // still reports "calculated"), types on and abandons the edit.
+        field.performTextReplacement("14")
+        field.performTextReplacement("14..")
+        compose.onNodeWithTag("leave").performClick()
+
+        // The committed 13 is what must remain: typed, not recalculated to 12.
+        settle()
+        compose.waitUntil(5_000) { stored == 13.0 }
+        compose.waitUntil(5_000) { text() == "13" }
+        assertEquals(false, storedIsCalculated)
+    }
+
+    @Test
+    fun abandoningACalculatedCellWhoseInputWasClearedLeavesItEmpty() {
+        calculatedValue = 12.0
+        stored = 12.0
+        storedIsCalculated = true
+        showField()
+        compose.waitUntil(5_000) { text() == "12" }
+        val field = compose.onNodeWithTag("field")
+        field.performTextReplacement("5")
+        settle()
+        // Meanwhile an input was cleared elsewhere: nothing can be calculated any more.
+        calculatedValue = null
+        field.performTextReplacement("5..")
+        compose.onNodeWithTag("leave").performClick()
+
+        compose.waitUntil(5_000) { text() == "" }
+        settle()
+        assertEquals(null, stored)
     }
 
     @Test
@@ -240,7 +327,7 @@ class SetFieldInputTest {
         // Something else stores 8, the value this field typed and deleted before.
         queue.post {
             stored = 8.0
-            changes.emit(Unit)
+            changes.tryEmit(Unit)
         }
         compose.waitUntil(5_000) { text() == "8" }
     }

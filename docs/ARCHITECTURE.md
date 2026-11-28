@@ -43,7 +43,7 @@ Rules:
 
 - Quantities are SI: `weightKg`, `distanceM`, `durationS`, `speedMps` (Speed and Pace share it), plus `reps`, `inclinePct`, `rpe`. Times are epoch milliseconds.
 - A set stores every quantity it ever had, whether or not the exercise still shows that column. Removing a column never deletes data.
-- `autoMask` marks values that were auto-calculated rather than typed. `prType` names the personal record a set holds. Both are filled in by later milestones.
+- `autoMask` marks which of distance, duration and speed were auto-calculated rather than typed (`AutoCalc` in `core`; applied in `WorkoutRepository.setField`, on tick-fill and when an exercise's columns change). `prType` names the personal record a set holds.
 - Deleting a workout cascades to its cards and sets. An exercise used in any workout cannot be deleted (RESTRICT). Deleting an exercise removes it from routines (CASCADE).
 - Journal mode is TRUNCATE with `synchronous = FULL`: every commit is on disk before it returns (decision 0003).
 - Schema changes: bump `SetlistDatabase.VERSION`, add a `Migration` to `Migrations.ALL`, add a case to `MigrationTest`, commit the new `app/schemas/.../N.json`. Destructive fallback is never configured.
