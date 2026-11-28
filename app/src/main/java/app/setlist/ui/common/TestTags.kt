@@ -133,4 +133,28 @@ object TestTags {
     fun dragHandle(exerciseIndex: Int) = "drag_handle_$exerciseIndex"
 
     fun setRow(exerciseIndex: Int, setIndex: Int) = "set_row_${exerciseIndex}_$setIndex"
+
+    // Settings.
+    const val SETTINGS_LIST = "settings_list"
+    const val SETTINGS_WEIGHT_KG = "settings_weight_kg"
+    const val SETTINGS_WEIGHT_LB = "settings_weight_lb"
+    const val SETTINGS_DISTANCE_KM = "settings_distance_km"
+    const val SETTINGS_DISTANCE_MI = "settings_distance_mi"
+    const val SETTINGS_REST_ROW = "settings_rest_row"
+    const val SETTINGS_REST_DIALOG = "settings_rest_dialog"
+    const val SETTINGS_REST_MINUS = "settings_rest_minus"
+    const val SETTINGS_REST_PLUS = "settings_rest_plus"
+    const val SETTINGS_REST_DIALOG_VALUE = "settings_rest_dialog_value"
+    const val SETTINGS_REST_SAVE = "settings_rest_save"
+    const val SETTINGS_REST_CANCEL = "settings_rest_cancel"
+    const val SETTINGS_CELEBRATIONS = "settings_celebrations"
+    const val SETTINGS_SKIP_DAY = "settings_skip_day"
+    const val SETTINGS_EXPORT = "settings_export"
+    const val SETTINGS_IMPORT = "settings_import"
+    const val SETTINGS_IMPORT_NOTE = "settings_import_note"
+    const val SETTINGS_IMPORT_DIALOG = "settings_import_dialog"
+    const val SETTINGS_IMPORT_CONFIRM = "settings_import_confirm"
+    const val SETTINGS_IMPORT_CANCEL = "settings_import_cancel"
+    const val SETTINGS_PROGRESS = "settings_progress"
+    const val SETTINGS_VERSION = "settings_version"
 }
