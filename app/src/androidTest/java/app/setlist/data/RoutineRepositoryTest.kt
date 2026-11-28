@@ -8,8 +8,12 @@ import app.setlist.core.FieldType
 import app.setlist.data.db.SetEntity
 import app.setlist.data.db.SetlistDatabase
 import app.setlist.data.model.RoutineEntry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -252,6 +256,84 @@ class RoutineRepositoryTest {
     }
 
     @Test
+    fun createFromActiveWorkoutIsNull() = runBlocking {
+        val active = workouts.startWorkout("Live")
+        workouts.addExercise(active, bench, 2)
+        assertNull(routines.createFromWorkout(active))
+        assertTrue(routines.routines.first().isEmpty())
+    }
+
+    @Test
+    fun createFromBlankNamedWorkout() = runBlocking {
+        val w = finished("X", listOf(bench to 1))
+        dao.setWorkoutName(w, "  ")
+        assertNull(routines.createFromWorkout(w))
+        val id = routines.createFromWorkout(w, "Named")!!
+        assertEquals("Named", routines.get(id)!!.name)
+        assertNull(routines.createFromWorkout(w, " "))
+    }
+
+    @Test
+    fun unknownExerciseRefusedAndNothingWritten() = runBlocking {
+        assertNull(routines.create("A", listOf(e(bench, 1), e(9999, 1))))
+        assertTrue(routines.routines.first().isEmpty())
+        val id = routines.create("A", listOf(e(bench, 2)))!!
+        assertFalse(routines.update(id, "B", listOf(e(squat, 1), e(9999, 1))))
+        val r = routines.get(id)!!
+        assertEquals("A", r.name)
+        assertEquals(listOf(bench), r.exercises.map { it.exerciseId })
+    }
+
+    @Test
+    fun prCountInHistoryAndLastFinished() = runBlocking {
+        val w = finished("A", listOf(bench to 2))
+        val card = dao.getWorkoutExercises(w).single()
+        val first = dao.getSetsOfCard(card.id).first()
+        dao.updateSet(first.copy(prType = "WEIGHT"))
+        assertEquals(1, workouts.finishedWorkouts.first().single().prCount)
+        assertEquals(1, workouts.lastFinishedWorkout.first()!!.prCount)
+    }
+
+    @Test
+    fun finishedWorkoutsOrderAfterTimesMovedEarlier() = runBlocking {
+        val a = finished("A", listOf(bench to 1))
+        val b = finished("B", listOf(bench to 1))
+        assertEquals(listOf(b, a), workouts.finishedWorkouts.first().map { it.id })
+        val aStart = workouts.getWorkout(a)!!.workout.startedAt
+        assertTrue(workouts.setWorkoutTimes(b, aStart - 10_000, aStart - 5_000))
+        assertEquals(listOf(a, b), workouts.finishedWorkouts.first().map { it.id })
+        assertEquals(a, workouts.lastFinishedWorkout.first()!!.id)
+    }
+
+    @Test
+    fun renameShowsInHistory() = runBlocking {
+        val w = finished("Old", listOf(bench to 1))
+        workouts.renameWorkout(w, "New")
+        assertEquals("New", workouts.finishedWorkouts.first().single().name)
+        assertEquals("New", workouts.lastFinishedWorkout.first()!!.name)
+    }
+
+    @Test
+    fun routinesFlowKeepsEmitting() = runBlocking {
+        val seen = mutableListOf<List<app.setlist.data.model.Routine>>()
+        val id = routines.create("A", listOf(e(bench, 1)))!!
+        val job = launch(Dispatchers.Default) { routines.routines.collect { synchronized(seen) { seen.add(it) } } }
+        suspend fun await(n: Int, check: (List<app.setlist.data.model.Routine>) -> Boolean) {
+            withTimeout(5000) {
+                while (synchronized(seen) { seen.size < n || !check(seen.last()) }) delay(20)
+            }
+        }
+        await(1) { it.single().name == "A" }
+        routines.update(id, "B", listOf(e(bench, 1)))
+        await(2) { it.single().name == "B" }
+        exercises.rename(bench, "Flat Bench")
+        await(3) { it.single().exercises.single().name == "Flat Bench" }
+        routines.delete(id)
+        await(4) { it.isEmpty() }
+        job.cancel()
+    }
+
+    @Test
     fun repeatMissingWorkoutIsNull() = runBlocking {
         assertNull(workouts.repeatWorkout(999))
         assertNull(workouts.getActiveWorkout())
@@ -262,7 +344,12 @@ class RoutineRepositoryTest {
         val w = finished("A", listOf(bench to 1))
         val s = workouts.getWorkout(w)!!.workout
         val newStart = s.startedAt - 600_000
+        clock.advanceSeconds(7200)
         val newEnd = s.startedAt + 3_600_000
+        // An end after now is refused.
+        assertFalse(workouts.setWorkoutTimes(w, newStart, clock.now + 1))
+        assertEquals(s.startedAt, workouts.getWorkout(w)!!.workout.startedAt)
+        assertTrue(workouts.setWorkoutTimes(w, newStart, clock.now))
         assertTrue(workouts.setWorkoutTimes(w, newStart, newEnd))
         val after = workouts.getWorkout(w)!!.workout
         assertEquals(newStart, after.startedAt)
@@ -316,6 +403,7 @@ class RoutineRepositoryTest {
         val w = finished("A", listOf(bench to 1))
         assertEquals(1800L, workouts.finishedWorkouts.first().single().durationSeconds)
         val start = workouts.getWorkout(w)!!.workout.startedAt
+        clock.advanceSeconds(7200)
         assertTrue(workouts.setWorkoutTimes(w, start, start + 5_400_000))
         assertEquals(5400L, workouts.finishedWorkouts.first().single().durationSeconds)
         assertEquals(5400L, workouts.lastFinishedWorkout.first()!!.durationSeconds)

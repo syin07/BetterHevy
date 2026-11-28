@@ -29,7 +29,10 @@ class RoutineRepository(
     suspend fun create(name: String, entries: List<RoutineEntry>): Long? {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return null
-        return db.withTransaction { insert(trimmed, entries) }
+        return db.withTransaction {
+            if (!allExist(entries)) return@withTransaction null
+            insert(trimmed, entries)
+        }
     }
 
     /** Replaces name and entries in one transaction. False when the name is blank or the routine does not exist. */
@@ -37,7 +40,7 @@ class RoutineRepository(
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return false
         return db.withTransaction {
-            if (dao.getRoutine(id) == null) return@withTransaction false
+            if (dao.getRoutine(id) == null || !allExist(entries)) return@withTransaction false
             dao.setName(id, trimmed)
             dao.deleteEntries(id)
             dao.insertEntries(entries.toEntities(id))
@@ -63,11 +66,16 @@ class RoutineRepository(
     suspend fun createFromWorkout(workoutId: Long, name: String? = null): Long? = db.withTransaction {
         val workoutDao = db.workoutDao()
         val workout = workoutDao.getWorkout(workoutId) ?: return@withTransaction null
+        if (workout.finishedAt == null) return@withTransaction null
         val cards = workoutDao.getCardSetCounts(workoutId)
         if (cards.isEmpty()) return@withTransaction null
-        val routineName = name?.trim()?.takeIf { it.isNotEmpty() } ?: workout.name
+        val routineName = (name?.trim()?.takeIf { it.isNotEmpty() } ?: workout.name.trim())
+            .ifEmpty { return@withTransaction null }
         insert(routineName, cards.map { RoutineEntry(it.exerciseId, it.setCount) })
     }
+
+    private suspend fun allExist(entries: List<RoutineEntry>): Boolean =
+        entries.map { it.exerciseId }.distinct().all { db.exerciseDao().countExercises(it) > 0 }
 
     private suspend fun insert(name: String, entries: List<RoutineEntry>): Long {
         val id = dao.insertRoutine(

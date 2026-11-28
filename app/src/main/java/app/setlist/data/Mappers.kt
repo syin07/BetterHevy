@@ -3,14 +3,14 @@ package app.setlist.data
 import app.setlist.core.SetValues
 import app.setlist.data.db.ExerciseWithColumns
 import app.setlist.data.db.RoutineWithExercises
-import app.setlist.data.model.Routine
-import app.setlist.data.model.RoutineExercise
 import app.setlist.data.db.SetEntity
 import app.setlist.data.db.WorkoutEntity
 import app.setlist.data.db.WorkoutExerciseWithSets
 import app.setlist.data.db.WorkoutSummaryRow
 import app.setlist.data.db.WorkoutWithExercises
 import app.setlist.data.model.Exercise
+import app.setlist.data.model.Routine
+import app.setlist.data.model.RoutineExercise
 import app.setlist.data.model.Workout
 import app.setlist.data.model.WorkoutDetail
 import app.setlist.data.model.WorkoutExercise

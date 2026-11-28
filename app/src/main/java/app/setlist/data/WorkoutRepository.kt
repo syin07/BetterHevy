@@ -304,7 +304,7 @@ class WorkoutRepository(
      */
     suspend fun setWorkoutTimes(workoutId: Long, startedAt: Long, finishedAt: Long): Boolean =
         db.withTransaction {
-            if (finishedAt < startedAt) return@withTransaction false
+            if (finishedAt < startedAt || finishedAt > clock.nowMillis()) return@withTransaction false
             val workout = dao.getWorkout(workoutId) ?: return@withTransaction false
             if (workout.finishedAt == null) return@withTransaction false
             dao.setTimes(workoutId, startedAt, finishedAt)
@@ -313,6 +313,8 @@ class WorkoutRepository(
 
     /** The most recently started finished workout, or null. */
     val lastFinishedWorkout: Flow<WorkoutSummary?> =
+        dao.observeLastFinished().map { it?.toModel() }.distinctUntilChanged()
+
         dao.observeLastFinished().map { it?.toModel() }
 
     private companion object {

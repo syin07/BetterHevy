@@ -36,7 +36,7 @@ abstract class WorkoutDao {
             WHERE we.workoutId = w.id AND s.prType IS NOT NULL) AS prCount
         FROM workouts w
         WHERE w.finishedAt IS NOT NULL
-        ORDER BY w.startedAt DESC
+        ORDER BY w.startedAt DESC, w.id DESC
         """,
     )
     abstract fun observeFinished(): Flow<List<WorkoutSummaryRow>>
