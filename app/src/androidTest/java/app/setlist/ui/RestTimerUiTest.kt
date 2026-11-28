@@ -91,9 +91,11 @@ class RestTimerUiTest {
     fun tearDown() {
         val mine = container
         try {
-            runBlocking { mine.restTimer.skip() }
+            // Only ever stop the container this test created: if set-up failed before
+            // the swap, `mine` is the app's own container and must be left running.
+            if (mine !== original) runBlocking { mine.restTimer.skip() }
         } finally {
-            mine.appScope.cancel()
+            if (mine !== original) mine.appScope.cancel()
             app.container = original
             original.restTimer.onAppStart()
         }
