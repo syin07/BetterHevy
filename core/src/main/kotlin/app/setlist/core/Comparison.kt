@@ -44,8 +44,8 @@ object Comparison {
     /** The playful line for a finished workout, or null when neither total reaches the smallest item. */
     fun line(totalVolumeKg: Double, totalDistanceM: Double): String? {
         val (table, total) = when {
-            totalVolumeKg >= WEIGHTS.first().amount -> WEIGHTS to totalVolumeKg
-            totalDistanceM >= DISTANCES.first().amount -> DISTANCES to totalDistanceM
+            totalVolumeKg.isFinite() && totalVolumeKg >= WEIGHTS.first().amount -> WEIGHTS to totalVolumeKg
+            totalDistanceM.isFinite() && totalDistanceM >= DISTANCES.first().amount -> DISTANCES to totalDistanceM
             else -> return null
         }
         if (!total.isFinite()) return null

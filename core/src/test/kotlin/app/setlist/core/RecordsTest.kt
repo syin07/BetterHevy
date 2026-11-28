@@ -151,4 +151,18 @@ class RecordsTest {
         }
         org.junit.Assert.assertTrue(nonNull > 0)
     }
+
+    @Test
+    fun aWeightedSetWithADurationNeverGetsTheDurationRecord() {
+        val first = listOf(SetValues(weightKg = 50.0, reps = 5, durationS = 30.0))
+        val second = SetValues(weightKg = 50.0, reps = 5, durationS = 90.0)
+        assertEquals(null, Records.recordFor(listOf(first), emptyList(), second))
+    }
+
+    @Test
+    fun speedOutranksDurationWhenASetHasBothAndNoDistance() {
+        val first = listOf(SetValues(durationS = 60.0, speedMps = 2.0))
+        val second = SetValues(durationS = 120.0, speedMps = 3.0)
+        assertEquals(RecordType.BEST_SPEED, Records.recordFor(listOf(first), emptyList(), second))
+    }
 }

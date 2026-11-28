@@ -56,4 +56,13 @@ class ComparisonTest {
             for (i in 1 until t.size) assertTrue(t[i].amount > t[i - 1].amount)
         }
     }
+
+    @Test
+    fun nonFiniteTotalsAreIgnored() {
+        assertEquals(null, Comparison.line(Double.NaN, Double.NaN))
+        assertEquals(null, Comparison.line(Double.POSITIVE_INFINITY, 0.0))
+        // A broken volume does not hide a real distance.
+        assertEquals("That's about 1 marathon", Comparison.line(Double.POSITIVE_INFINITY, 42195.0))
+        assertEquals("That's about 1 marathon", Comparison.line(Double.NaN, 42195.0))
+    }
 }
