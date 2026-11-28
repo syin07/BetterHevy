@@ -6,7 +6,7 @@
 
 M1 to M5 are being built side by side. The logic and data of every milestone are merged; the screens are landing one by one.
 
-What works in the app on main today: start a workout (the app asks once for notification permission), see an ongoing notification with its name and time, add any exercise from a searchable picker (or create one with its own columns), type values on the numeric keypad, tick sets, reorder exercises by dragging, remove them, swipe a set away, rename or discard the workout, finish, and see the workout in History. Create, edit, duplicate and delete routines on Home and start a workout from one. Home shows the weekly streak and the last workout. Progress shows workouts and time per week, every logged exercise with a trend line, and a graph per exercise with selectable metric and range, records and recent sets. A reminder is posted at 20:00 on a day without a workout. The workout, its timer and every typed value survive a force stop (`scripts/verify-force-stop.py`). Under the surface and not yet on screen: placeholders and tick-fill, auto-calculation, unit settings on the workout screen, personal record badges, backup export and import.
+What works in the app on main today: everything in PRD sections 4.1 to 4.9 except the rest timer and the record celebrations. Start a workout (empty, from a routine, or by repeating a past one), log sets in the exercise's own columns with last time's values as placeholders, tick to fill, calculated distance, duration and speed in italics, notes, reorder, remove, rename, discard, finish, and see a summary with a comparison line. History by month with editable workout details; Progress with weekly charts and a graph per exercise; routines; the weekly streak; the 20:00 reminder; Settings with units, default rest, switches, export and import. The workout, its timer, its notes and every typed value survive a force stop (`scripts/verify-force-stop.py`).
 
 Merged so far (each through the gate: full check, hands-on run where there is something to see, reviewer PASS):
 
@@ -22,6 +22,9 @@ Merged so far (each through the gate: full check, hands-on run where there is so
 | Lead | An abandoned edit of a calculated value gives the cell back to the calculation; two-minute timeout per emulator test |
 | SAN-193 | M3 data: routines, start from a routine, repeat a workout, edit past workouts |
 | SAN-158, SAN-159 | M3: routines on Home, routine editor, start from a routine; weekly streak and last-workout line on Home |
+| SAN-160, SAN-161 | M3: History by month, workout detail edited in place, delete, Save as routine, Repeat workout |
+| SAN-186 | M1 and M2 on screen: placeholders, tick-fill, notes, units, calculated values in italics, Edit columns, five columns at 130% font scale |
+| SAN-170 | M5: workout summary after finishing |
 | SAN-164, SAN-165 | M4 logic and data: progress metrics, weekly totals, logged exercises, exercise history (fast with 500 workouts and 20,000 sets) |
 | SAN-162, SAN-163 | M4: Progress overview charts, exercise list with trend lines, exercise graph screen |
 | SAN-192, SAN-167 | M5 logic and data: personal records stored and kept right after edits, weekly streak, comparison line, skip-day rule |
@@ -35,19 +38,18 @@ Nothing below is merged yet.
 
 | Issue | Branch | State and next step |
 | --- | --- | --- |
-| SAN-186 Workout screen: placeholders, tick-fill, notes, units, italics for calculated values, Edit columns, five columns at 130% | `worktree-agent-a22fe0a5fb48328be` (d1ef052) | Reviewer PASS. Non-blocking follow-ups sent to the worker (check its branch for a newer commit): make the tap-while-saving test hold the write queue; give the five-column test a fixed 411 dp width and 1 dp of header slack; use the small 12 sp text only when the font scale needs it; cap note length (2,000 characters); test removing a column whose cell has focus. Then rebase (`TestTags.kt` conflict: keep both sides), full check, hands-on, screenshots, merge. |
-| SAN-170 Workout summary after finishing | `worktree-agent-aaff19548ea783a2f` | Review round 1 BLOCK (the Done button sat under the system navigation bar). Fixed by the worker in 1d28786; the second review was requested and had not come back. On PASS: the lead's gate. |
-| SAN-187 Rest timer | worker's own worktree under `.claude/worktrees/` | Worker in progress (first round). Then reviewer, then the lead's gate. It touches `ui/workout` at a few points; rebase it after SAN-186 merges. |
+| SAN-187 Rest timer | `worktree-agent-a4db6a38fddc5a508` | Review round 1 BLOCK (in the background the phone would not vibrate at zero: the vibration needs alarm usage). The worker is fixing it together with five smaller findings; then review round 2 and the lead's gate. |
+| SAN-168 Celebrations: confetti, haptic tick, record badges on the workout screen | worker's own worktree under `.claude/worktrees/` | Worker in progress (first round). It and the rest timer both add a small block to `ActiveWorkoutViewModel.setDone`; expect a small conflict in whichever merges second. |
 
-Merged most recently: SAN-160 and SAN-161 (History; 61b4e8c), SAN-172 and SAN-173 (Settings with export and import; ceb6f31) and the M6 release work SAN-174 to SAN-178 (0b2d719). Release key: `~/setlist-release/` (owner must copy that folder somewhere safe).
+Merged most recently: SAN-186 (workout screen fields; 3304aaf), SAN-170 (workout summary; 2ccea3b), SAN-160 and SAN-161 (History; 61b4e8c), SAN-172 and SAN-173 (Settings; ceb6f31), the M6 release work SAN-174 to SAN-178 (0b2d719). Release key: `~/setlist-release/` (the owner must copy that folder somewhere safe).
 
 ## Next up
 
-1. Finish the three branches above through the merge gate, in this order: SAN-170, SAN-186, SAN-187.
-2. SAN-168: celebrations (confetti, haptic, record badges on the workout screen; the Settings switch already stores `celebrations_enabled`), after SAN-186.
+1. Finish the two branches above through the merge gate.
+2. Rest timer on a real phone: the vibration in the background cannot be tested on the emulator (it has no vibrator). This is one item for the owner's on-device pass.
 3. SAN-166: performance pass on the release build. First numbers with 500 workouts and 20,000 sets (import `scripts/make-large-backup.py` output through Settings): import about 5 s; cold start 0.4 to 1.5 s (0.4 to 0.6 s with an empty database). Scrolling frame times on the headless emulator are the same with an empty database as with the large one (about 60 ms median: the emulator renders in software), so they say nothing about the data; record this in a decision and rely on the timed emulator tests (History rows in 160 ms, detail in 0.5 s, Progress within 3 s).
-4. Tracker: close the coarse issues whose work is merged (SAN-144, 145, 146, 151, 153, 157 now; SAN-148, 150, 152, 154, 155, 156 after SAN-186; SAN-149 after SAN-187; SAN-160, 161, 170, 168, 166 as they merge).
-5. Docs: add Settings, History detail, summary and rest timer to `docs/ARCHITECTURE.md`; log decisions for the summary's behaviour, the History empty-row rule, device-local settings keys and the performance method.
+4. Tracker: close SAN-149 and SAN-187 when the rest timer merges, SAN-168 with celebrations, SAN-166 after the performance pass, SAN-179 at the end.
+5. Docs: add the summary, the workout screen's notes and columns, the rest timer and celebrations to `docs/ARCHITECTURE.md`; log decisions for the summary's behaviour, the workout screen's cell sizes and note cap, the rest timer and the performance method.
 6. Final: full suite on main, `scripts/verify-upgrade.py`, `scripts/release.sh` from clean main, then `docs/STATUS.md` begins with DONE.
 
 Tracker note: issues are moved to In Progress when a worker starts and to Done with the merge commit when merged. The In Review step is recorded in the table above rather than in Linear, to keep tracker traffic down.

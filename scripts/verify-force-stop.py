@@ -2,8 +2,8 @@
 """Force-stop check (PRD 2.3 and 4.3; milestone M1, lines 2 and 3).
 
 Drives the real app on the headless lead emulator through adb: starts a workout,
-types values into several fields without ticking anything, kills the app, reopens
-it, and checks that every typed value is still shown and that the timer counts from
+types values into several fields and a workout note without ticking anything, kills
+the app, reopens it, and checks that every typed value and the note are still shown and that the timer counts from
 the workout's start, not from the reopening.
 
     scripts/verify-force-stop.py            build is not included: install the APK first
@@ -18,6 +18,7 @@ import time
 from adbui import ACTIVITY, DUMP, PACKAGE, adb, field_text, find, nodes, tap, timer_seconds, type_into
 
 KILLED_FOR_SECONDS = 8
+NOTE = "kept after kill"
 
 
 def main() -> int:
@@ -30,7 +31,11 @@ def main() -> int:
 
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "pm", "clear", PACKAGE)
+    # Clearing the data also forgets the notification permission; grant it so the
+    # one-time permission dialog does not cover the workout screen.
+    adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS", check=False)
     adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    find("Start workout", timeout=30)  # a first start after clearing data can be slow
     tap("Start workout", 1.5)
     started_at = time.time()
     tap("Add exercise", 1.0)
@@ -40,6 +45,7 @@ def main() -> int:
     tap("Add set", 1.0)
     for label, value in typed.items():
         type_into(label, value)
+    type_into("Workout note", "kept%safter%skill")
     adb("shell", "input", "keyevent", "4")  # hide the keyboard; nothing is ticked
     time.sleep(0.5)
 
@@ -58,6 +64,9 @@ def main() -> int:
         if shown != value:
             failures.append(f"{label}: typed {value}, shows '{shown}' after the kill")
 
+    if not any(text == NOTE for text, _, _, _ in nodes()):
+        failures.append(f"the workout note '{NOTE}' is not shown after the kill")
+
     after = timer_seconds()
     since_start = time.time() - started_at
     if after < before + KILLED_FOR_SECONDS:
@@ -73,7 +82,7 @@ def main() -> int:
         for failure in failures:
             print("FAIL:", failure)
         return 1
-    print(f"OK: {len(typed)} typed values and the timer ({before}s -> {after}s) survived a force stop")
+    print(f"OK: {len(typed)} typed values, the workout note and the timer ({before}s -> {after}s) survived a force stop")
     return 0
 
 
