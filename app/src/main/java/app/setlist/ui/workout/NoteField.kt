@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -29,6 +30,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+
+private const val MAX_NOTE_LENGTH = 2_000
+
+/** Further typing is ignored once a note has [MAX_NOTE_LENGTH] characters. */
+private val NoteLimit = InputTransformation {
+    if (length > MAX_NOTE_LENGTH) revertAllChanges()
+}
 
 /**
  * A free-text note (PRD 4.3), saved through [onChange] at every edit (decision 0005).
@@ -79,6 +87,7 @@ internal fun NoteField(
     BasicTextField(
         state = state,
         readOnly = !seeded,
+        inputTransformation = NoteLimit,
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
         textStyle = textStyle,
         cursorBrush = SolidColor(colors.primary),

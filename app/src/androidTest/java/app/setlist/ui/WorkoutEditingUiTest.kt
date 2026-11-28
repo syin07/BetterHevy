@@ -28,6 +28,7 @@ import app.setlist.ui.common.TestTags
 import app.setlist.waitFor
 import app.setlist.waitForTag
 import app.setlist.waitUntilGone
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -507,13 +508,24 @@ class WorkoutEditingUiTest {
             waitForTitles("Bench Press", "Squat", "Deadlift")
             val step = top(TestTags.exerciseTitle(1)) - top(TestTags.exerciseTitle(0))
 
-            drag(0, step * 0.9f)
-            // Straight away, before the move has necessarily reached the database.
-            tapHandle(2)
-            compose.waitForIdle()
-            assertEquals(listOf("Squat", "Bench Press", "Deadlift"), (0..2).map { titleText(it) })
+            // Hold the write queue, so the move stays unsaved for as long as the test wants.
+            val gate = CompletableDeferred<Unit>()
+            try {
+                container.writes.post { gate.await() }
+                drag(0, step * 0.9f)
+                compose.waitForIdle()
+                assertEquals(listOf("Squat", "Bench Press", "Deadlift"), (0..2).map { titleText(it) })
+
+                tapHandle(2)
+                compose.waitForIdle()
+                // The move is still unsaved: the tap must not bring the old order back.
+                assertEquals(listOf("Squat", "Bench Press", "Deadlift"), (0..2).map { titleText(it) })
+            } finally {
+                gate.complete(Unit)
+            }
             waitForTitles("Squat", "Bench Press", "Deadlift")
             assertEquals(listOf("Squat", "Bench Press", "Deadlift"), storedNames())
+            assertEquals(listOf("Squat", "Bench Press", "Deadlift"), (0..2).map { titleText(it) })
         }
     }
 

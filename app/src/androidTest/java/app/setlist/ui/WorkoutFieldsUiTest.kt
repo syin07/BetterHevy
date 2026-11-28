@@ -523,4 +523,75 @@ class WorkoutFieldsUiTest {
             assertEquals(5, storedColumns().size)
         }
     }
+
+    @Test
+    fun aNoteIsCappedAtTwoThousandCharacters() {
+        startActive("Bench Press")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openWorkout()
+            val note = TestTags.exerciseNote(0)
+            compose.waitForTag(note)
+            compose.onNodeWithTag(note).performTextInput("a".repeat(1_990))
+            compose.onNodeWithTag(note).performTextInput("b".repeat(10)) // exactly 2,000
+            compose.waitForIdle()
+            assertEquals(2_000, noteText(note).length)
+            // Further typing is ignored.
+            compose.onNodeWithTag(note).performTextInput("c")
+            compose.onNodeWithTag(note).performTextInput("dd")
+            compose.waitForIdle()
+            assertEquals("a".repeat(1_990) + "b".repeat(10), noteText(note))
+            assertEquals(2_000, detail().exercises[0].note.length)
+            assertEquals("a".repeat(1_990) + "b".repeat(10), detail().exercises[0].note)
+        }
+    }
+
+    @Test
+    fun removingAColumnWhoseCellHasValidTypedTextKeepsTheValue() {
+        startActive("Bench Press")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openWorkout()
+            compose.onNodeWithTag(weight(0)).performTextInput("60")
+            compose.onNodeWithTag(reps(0)).performTextInput("8")
+            compose.onNodeWithTag(weight(0)).performTextReplacement("72.5") // focused, last typed
+            openEditColumns()
+            compose.onNodeWithTag(TestTags.columnRemove("WEIGHT")).performClick()
+            compose.onNodeWithTag(TestTags.CONFIRM).performClick()
+            waitForNoHeader("WEIGHT")
+            assertEquals(listOf(FieldType.REPS), storedColumns())
+            assertEquals(72.5, detail().exercises[0].sets[0].values[FieldType.WEIGHT]!!, 0.0)
+
+            openEditColumns("REPS")
+            compose.onNodeWithTag(TestTags.columnAdd("WEIGHT")).performClick()
+            compose.onNodeWithTag(TestTags.CONFIRM).performClick()
+            compose.waitForTag(weight(0))
+            waitForText(weight(0), "72.5")
+            waitForText(reps(0), "8")
+        }
+    }
+
+    @Test
+    fun removingAColumnWhoseCellHoldsHalfTypedTextDoesNotCrashOrLoseTheValue() {
+        startActive("Running")
+        runBlocking {
+            val setId = detail().exercises[0].sets[0].id
+            container.writes.run { container.workouts.setField(setId, FieldType.DURATION, 300.0) }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openWorkout(distance)
+            waitForText(duration, "5:00")
+            compose.onNodeWithTag(duration).performTextReplacement("7:") // half typed: not valid yet
+            openEditColumns("DISTANCE")
+            compose.onNodeWithTag(TestTags.columnRemove("DURATION")).performClick()
+            compose.onNodeWithTag(TestTags.CONFIRM).performClick()
+            waitForNoHeader("DURATION")
+            // The activity is still alive and the value stored before the removal is intact.
+            assertEquals(300.0, detail().exercises[0].sets[0].values[FieldType.DURATION]!!, 0.0)
+
+            openEditColumns("DISTANCE")
+            compose.onNodeWithTag(TestTags.columnAdd("DURATION")).performClick()
+            compose.onNodeWithTag(TestTags.CONFIRM).performClick()
+            compose.waitForTag(duration)
+            waitForText(duration, "5:00")
+        }
+    }
 }

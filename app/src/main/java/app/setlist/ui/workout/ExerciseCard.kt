@@ -1,6 +1,7 @@
 package app.setlist.ui.workout
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,24 +43,6 @@ import app.setlist.ui.common.TestTags
 
 // One exercise of the active workout: title row (drag handle, name, menu), column headers,
 // set rows, Add set.
-
-internal val SetNumberWidth = 28.dp
-internal val DoneWidth = 48.dp
-internal val CellGutter = 1.dp
-
-/**
- * Text sizes and padding of a card's cells, chosen by the number of columns so that five
- * columns fit one line at 130% font scale on a 411 dp wide screen (PRD 5).
- */
-internal data class CellStyle(val valueSize: TextUnit, val labelSize: TextUnit, val textPadding: Dp) {
-    companion object {
-        fun forColumns(count: Int): CellStyle = when {
-            count >= 5 -> CellStyle(12.sp, 10.sp, 2.dp)
-            count == 4 -> CellStyle(14.sp, 11.sp, 4.dp)
-            else -> CellStyle(16.sp, 12.sp, 6.dp)
-        }
-    }
-}
 
 @Composable
 internal fun ExerciseCard(
@@ -81,7 +65,6 @@ internal fun ExerciseCard(
     val doneSets = exercise.sets.count { it.done }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     var editingColumns by rememberSaveable { mutableStateOf(false) }
-    val style = CellStyle.forColumns(exercise.columns.size)
     val writes = appContainer().writes
     if (editingColumns) {
         EditColumnsDialog(
@@ -161,14 +144,16 @@ internal fun ExerciseCard(
                 testTag = TestTags.exerciseNote(exerciseIndex),
                 modifier = Modifier.padding(bottom = 4.dp),
             )
-            Column {
+            BoxWithConstraints {
+                val style = rememberCellStyle(maxWidth, exercise.columns, units)
+                Column {
                 // Header row: name over unit for each configured column (PRD 4.5).
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HeaderCell("Set", "", style.labelSize, Modifier.width(SetNumberWidth))
                     exercise.columns.forEach { field ->
                         HeaderCell(
                             field.label,
-                            unitLine(field, units),
+                            headerLines(field, units).getOrElse(1) { "" },
                             style.labelSize,
                             Modifier.weight(1f).padding(horizontal = CellGutter)
                                 .testTag(TestTags.columnHeader(exerciseIndex, field.name)),
@@ -186,6 +171,7 @@ internal fun ExerciseCard(
                             set = set,
                             version = version,
                             units = units,
+                            style = style,
                             onSetField = onSetField,
                             onSetDone = onSetDone,
                             onDelete = { onDeleteSet(set.id) },
@@ -199,16 +185,10 @@ internal fun ExerciseCard(
                     Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Add set", modifier = Modifier.padding(start = 6.dp))
                 }
+                }
             }
         }
     }
-}
-
-/** The second header line: the unit, for fields that have one. */
-private fun unitLine(field: FieldType, units: UnitPrefs): String = when (field) {
-    FieldType.WEIGHT, FieldType.DISTANCE, FieldType.SPEED, FieldType.PACE, FieldType.INCLINE ->
-        FieldCodec.header(field, units)
-    else -> ""
 }
 
 /** Two lines, each on one line only (never wrapped or ellipsised, so a clip is detectable). */

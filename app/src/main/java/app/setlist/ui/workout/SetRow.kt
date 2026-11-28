@@ -54,13 +54,13 @@ internal fun SetRow(
     set: WorkoutSet,
     version: Long,
     units: UnitPrefs,
+    style: CellStyle,
     onSetField: (setId: Long, field: FieldType, value: Double?) -> Long,
     onSetDone: (setId: Long, done: Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
     // A row can be ticked when it has a value, or a placeholder that ticking would fill in.
     val canTick = columns.any { set.values[it] != null || set.placeholder?.get(it) != null }
-    val style = CellStyle.forColumns(columns.size)
     val writes = appContainer().writes
     val dismissState = rememberSwipeToDismissBoxState()
     val currentOnDelete by rememberUpdatedState(onDelete)
@@ -122,6 +122,8 @@ internal fun SetRow(
             columns.forEach { field ->
                 // Keyed by field: a cell keeps its own text state when columns are reordered.
                 key(field) {
+                    // A placeholder that stands for a value calculated last time is not "calculated":
+                    // this cell is empty, so it shows the placeholder greyed and upright.
                     val calculated = set.values[field] != null && AutoCalc.isAuto(set.autoMask, field)
                     SetFieldInput(
                         field = field,

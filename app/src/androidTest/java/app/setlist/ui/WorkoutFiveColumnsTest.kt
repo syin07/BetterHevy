@@ -1,7 +1,12 @@
 package app.setlist.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -24,7 +29,6 @@ import app.setlist.ui.common.TestTags
 import app.setlist.ui.theme.SetlistTheme
 import app.setlist.ui.workout.WorkoutContent
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -39,16 +43,22 @@ class WorkoutFiveColumnsTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val columns = listOf(
+    private val allColumns = listOf(
         FieldType.DISTANCE,
         FieldType.DURATION,
         FieldType.SPEED,
         FieldType.INCLINE,
         FieldType.RPE,
     )
-    private val expected = listOf("12.34", "1:23:45", "10.5", "12.5", "9.5")
+    private val shown = mapOf(
+        FieldType.DISTANCE to "12.34",
+        FieldType.DURATION to "1:23:45",
+        FieldType.SPEED to "10.5",
+        FieldType.INCLINE to "12.5",
+        FieldType.RPE to "9.5",
+    )
 
-    private val detail = WorkoutDetail(
+    private fun detailWith(columns: List<FieldType>) = WorkoutDetail(
         workout = Workout(1, "Treadmill", System.currentTimeMillis(), null, "", null),
         exercises = listOf(
             WorkoutExercise(
@@ -88,60 +98,63 @@ class WorkoutFiveColumnsTest {
         return results.first()
     }
 
-    @Test
-    fun fiveColumnsFitOneLineAtLargeFontScale() {
+    /** The padding SetRow gives a cell's text at each value size. */
+    private fun paddingFor(sizeSp: Float) = when (sizeSp) {
+        16f -> 6f
+        14f -> 4f
+        else -> 2f
+    }
+
+    /** Renders [count] columns at [fontScale] in a fixed 411 dp wide frame; returns the value size in sp. */
+    private fun check(fontScale: Float, count: Int): Float {
+        val columns = allColumns.take(count)
+        val detail = detailWith(columns)
         compose.setContent {
             val base = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 1.3f)) {
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = fontScale)) {
                 SetlistTheme {
-                    WorkoutContent(
-                        detail = detail,
-                        version = 0,
-                        units = UnitPrefs.METRIC,
-                        onMoveExercise = { _, _ -> 0L },
-                        onRemoveExercise = {},
-                        onDeleteSet = {},
-                        onRename = {},
-                        onDiscard = {},
-                        onClose = {},
-                        onFinish = {},
-                        onAddExercise = {},
-                        onAddSet = {},
-                        onSetField = { _, _, _ -> 0L },
-                        onSetDone = { _, _ -> },
-                    )
+                    Box(Modifier.width(411.dp).testTag("frame")) {
+                        WorkoutContent(
+                            detail = detail,
+                            version = 0,
+                            units = UnitPrefs.METRIC,
+                            onMoveExercise = { _, _ -> 0L },
+                            onRemoveExercise = {},
+                            onDeleteSet = {},
+                            onRename = {},
+                            onDiscard = {},
+                            onClose = {},
+                            onFinish = {},
+                            onAddExercise = {},
+                            onAddSet = {},
+                            onSetField = { _, _, _ -> 0L },
+                            onSetDone = { _, _ -> },
+                        )
+                    }
                 }
             }
         }
         compose.waitForIdle()
-        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
-        val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
-        val report = StringBuilder("root ${root.width / density} dp wide\n")
+        val frame = node("frame").boundsInRoot
+        val density = node("frame").layoutInfo.density.density
+        val report = StringBuilder("$count columns at font scale $fontScale, frame ${frame.width / density} dp\n")
 
         val cells = columns.map { node(TestTags.setField(0, 0, it.name)).boundsInRoot }
         val headers = columns.map { node(TestTags.columnHeader(0, it.name)).boundsInRoot }
         val done = node(TestTags.setDone(0, 0)).boundsInRoot
+        var valueSp = 0f
 
         columns.forEachIndexed { i, field ->
             val cell = node(TestTags.setField(0, 0, field.name))
-            // The value is the one we put in, displayed whole.
-            assertEquals(
-                expected[i],
-                cell.config.getOrNull(SemanticsProperties.EditableText)?.text,
-            )
+            assertEquals(shown[field], cell.config.getOrNull(SemanticsProperties.EditableText)?.text)
             val layout = layoutOf(cell)
+            valueSp = layout.layoutInput.style.fontSize.value
             val textWidth = layout.getLineRight(0) - layout.getLineLeft(0)
             assertEquals("${field.name} wraps", 1, layout.lineCount)
-            assertFalse("${field.name} is clipped", layout.hasVisualOverflow)
-            // The text must fit inside its cell with room for the cell's own padding.
-            val cellWidth = cells[i].width
-            assertTrue(
-                "${field.name} text ${textWidth / density} dp does not fit cell ${cellWidth / density} dp",
-                textWidth + 2 * 2 * density <= cellWidth,
-            )
-            report.append("${field.name}: value ${textWidth / density} dp in cell ${cellWidth / density} dp\n")
+            val spare = (cells[i].width - textWidth - 2 * paddingFor(valueSp) * density) / density
+            report.append("${field.name}: value ${textWidth / density} dp at $valueSp sp, $spare dp spare in a ${cells[i].width / density} dp cell\n")
+            assertTrue("${field.name} value has only $spare dp to spare", spare >= 1f)
 
-            // Header: both lines fit the header cell.
             val tag = TestTags.columnHeader(0, field.name)
             val unmerged = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
             unmerged.children.forEach { child ->
@@ -149,27 +162,55 @@ class WorkoutFiveColumnsTest {
                 if (text.isBlank()) return@forEach
                 val l = layoutOf(child)
                 val w = l.getLineRight(0) - l.getLineLeft(0)
-                assertTrue("header '$text' ${w / density} dp wider than ${headers[i].width / density} dp", w <= headers[i].width)
-                report.append("  header '$text': ${w / density} dp in ${headers[i].width / density} dp\n")
+                val headerSpare = (headers[i].width - w) / density
+                report.append("  header '$text': ${w / density} dp at ${l.layoutInput.style.fontSize.value} sp, $headerSpare dp spare\n")
+                assertTrue("header '$text' has only $headerSpare dp to spare", headerSpare >= 1f)
             }
         }
         println(report)
         android.util.Log.i("FiveColumns", report.toString())
 
-        // Nothing overlaps: cells are in order, apart, and left of the checkbox.
         for (i in 0 until cells.size - 1) {
             assertTrue("cell $i overlaps cell ${i + 1}", cells[i].right <= cells[i + 1].left + 0.5f)
         }
         assertTrue("last cell overlaps the checkbox", cells.last().right <= done.left + 0.5f)
-        // The checkbox is on the right edge: only the card and list padding is to its right.
-        assertTrue("checkbox not on the right edge: ${root.right - done.right}", root.right - done.right <= 16 * density + 1f)
-        // Every touch target is at least 48 dp.
+        assertTrue("checkbox not on the right edge: ${frame.right - done.right}", frame.right - done.right <= 16 * density + 1f)
         val min = 48 * density - 0.5f
         cells.forEach { assertTrue("cell $it under 48 dp high", it.height >= min) }
         assertTrue("checkbox $done under 48 dp", done.width >= min && done.height >= min)
-        within(root, done)
-        cells.forEach { within(root, it) }
-        headers.forEach { within(root, it) }
+        (cells + headers + done).forEach { within(frame, it) }
+        return valueSp
+    }
+
+    @Test
+    fun fiveColumnsFitOneLineAtLargeFontScale() {
+        assertEquals(12f, check(1.3f, 5), 0f)
+    }
+
+    @Test
+    fun fiveColumnsUseALargerSizeAtNormalFontScale() {
+        assertEquals(14f, check(1.0f, 5), 0f)
+    }
+
+    @Test
+    fun fourColumnsAtNormalFontScale() {
+        assertEquals(16f, check(1.0f, 4), 0f)
+    }
+
+    @Test
+    fun fourColumnsAtLargeFontScale() {
+        // 14 sp leaves under 1 dp beside "1:23:45" at 130%, so the next size down is used.
+        assertEquals(12f, check(1.3f, 4), 0f)
+    }
+
+    @Test
+    fun threeColumnsAtNormalFontScale() {
+        assertEquals(16f, check(1.0f, 3), 0f)
+    }
+
+    @Test
+    fun threeColumnsAtLargeFontScale() {
+        assertEquals(16f, check(1.3f, 3), 0f)
     }
 
     private fun within(root: Rect, r: Rect) = assertTrue(
