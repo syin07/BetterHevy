@@ -43,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -221,8 +220,10 @@ internal fun WorkoutContent(
     SideEffect { reorder.onSnapshot(version, storedIds) }
     val shownIds by rememberUpdatedState(shown.map { it.id })
     val moveCard by rememberUpdatedState(onMoveExercise)
-    val edgePx = with(LocalDensity.current) { 48.dp.toPx() }
-    LaunchedEffect(reorder) { reorder.autoScroll(edgePx, edgePx / 4f) }
+    // A card that disappears while it is held (for example removed elsewhere) ends the drag.
+    LaunchedEffect(shownIds) {
+        reorder.draggedId?.let { if (it !in shownIds) reorder.cancel() }
+    }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var overflowOpen by rememberSaveable { mutableStateOf(false) }
     if (renaming) {
@@ -305,17 +306,22 @@ internal fun WorkoutContent(
             itemsIndexed(shown, key = { _, exercise -> exercise.id }) { index, exercise ->
                 val dragged = reorder.draggedId == exercise.id
                 val dragHandle = Modifier.pointerInput(exercise.id) {
-                    detectDragGestures(
-                        onDragStart = { reorder.start(exercise.id, shownIds) },
-                        onDrag = { change, amount ->
-                            change.consume()
-                            reorder.drag(amount.y)
-                        },
-                        onDragEnd = {
-                            reorder.end(shownIds)?.let { (from, to) -> reorder.moveQueued(moveCard(from, to)) }
-                        },
-                        onDragCancel = { reorder.cancel() },
-                    )
+                    try {
+                        detectDragGestures(
+                            onDragStart = { reorder.start(exercise.id, shownIds) },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                reorder.drag(amount.y)
+                            },
+                            onDragEnd = {
+                                reorder.end(shownIds)?.let { (from, to) -> reorder.moveQueued(moveCard(from, to)) }
+                            },
+                            onDragCancel = { reorder.cancel() },
+                        )
+                    } finally {
+                        // The card left the composition mid-gesture: do not leave a drag behind.
+                        if (reorder.draggedId == exercise.id) reorder.cancel()
+                    }
                 }
                 ExerciseCard(
                     exerciseIndex = index,

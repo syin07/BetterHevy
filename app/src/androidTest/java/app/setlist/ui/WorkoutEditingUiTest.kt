@@ -307,16 +307,35 @@ class WorkoutEditingUiTest {
     private fun handleY(index: Int) =
         compose.onNodeWithTag(TestTags.dragHandle(index)).fetchSemanticsNode().boundsInRoot.center.y
 
-    /** Presses the handle of card [index] and moves it by [dy] px in small steps, then lets go. */
-    private fun drag(index: Int, dy: Float, release: Boolean = true) {
-        val steps = (kotlin.math.abs(dy) / 30f).toInt().coerceAtLeast(1)
-        val stepDy = dy / steps
+    /** Presses the handle of card [index]. */
+    private fun pressHandle(index: Int) {
         compose.onNodeWithTag(TestTags.dragHandle(index)).performTouchInput { down(center) }
+    }
+
+    /** Moves the held card by [dy] px in steps of at most [stepPx], waiting for idle after each. */
+    private fun moveHeld(dy: Float, stepPx: Float = 30f) {
+        val steps = (kotlin.math.abs(dy) / stepPx).toInt().coerceAtLeast(1)
+        val stepDy = dy / steps
         repeat(steps) {
             compose.onRoot().performTouchInput { moveBy(Offset(0f, stepDy)) }
             compose.waitForIdle()
         }
+    }
+
+    /** Presses the handle of card [index] and moves it by [dy] px in small steps, then lets go. */
+    private fun drag(index: Int, dy: Float, release: Boolean = true) {
+        pressHandle(index)
+        moveHeld(dy)
         if (release) releaseDrag()
+    }
+
+    private val gapPx
+        get() = 12f * androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .targetContext.resources.displayMetrics.density
+
+    private fun assertTitlesNow(vararg names: String) {
+        compose.waitForIdle()
+        assertEquals(names.toList(), names.indices.map { titleText(it) })
     }
 
     // The dragged card changes index mid-drag, so move and release through the root.
@@ -332,28 +351,76 @@ class WorkoutEditingUiTest {
         container.writes.run { repeat(count) { container.workouts.addSet(cardId) } }
     }
 
+    /**
+     * Holds a card in the zone just past a neighbour's midpoint but short of its far edge, nudges
+     * it further, and checks the order stays swapped after every nudge. A rule that swaps when the
+     * dragged card's centre is inside the neighbour's bounds fails this with cards of unequal height.
+     */
+    private fun holdInZone(index: Int, dy: Float, nudge: Float, vararg swapped: String) {
+        pressHandle(index)
+        // The first 8 dp of movement are touch slop and do not move the card.
+        moveHeld(dy + (if (dy > 0f) 1f else -1f) * gapPx / 12f * 8f)
+        assertTitlesNow(*swapped)
+        repeat(5) {
+            moveHeld(nudge, stepPx = 10f)
+            assertTitlesNow(*swapped)
+        }
+        releaseDrag()
+        waitForTitles(*swapped)
+        assertEquals(swapped.toList(), storedNames())
+    }
+
     @Test
     fun draggingCardsOfDifferentHeightsPastEachOtherDoesNotFlipBack() {
         addSets(1, 3) // Squat has four sets, the others one.
         ActivityScenario.launch(MainActivity::class.java).use {
             openWorkout()
             waitForTitles("Bench Press", "Squat", "Deadlift")
+            val g = gapPx
+            // Heights of the first and second card, from the distance between title tops.
+            fun heights(): Pair<Float, Float> {
+                val s = (0..2).map { top(TestTags.exerciseTitle(it)) }
+                return (s[1] - s[0] - g) to (s[2] - s[1] - g)
+            }
 
-            // Short card down past the tall one.
-            drag(0, top(TestTags.exerciseTitle(1)) - top(TestTags.exerciseTitle(0)) + 20f)
-            waitForTitles("Squat", "Bench Press", "Deadlift")
-            assertEquals(listOf("Squat", "Bench Press", "Deadlift"), storedNames())
+            // Short card down: its bottom edge 20 px past the tall card's midpoint.
+            val (_, tall1) = heights()
+            holdInZone(0, g + tall1 / 2 + 20f, 10f, "Squat", "Bench Press", "Deadlift")
 
-            // And back up again.
-            drag(1, -(top(TestTags.exerciseTitle(1)) - top(TestTags.exerciseTitle(0)) + 20f))
+            // Short card up: its top edge 20 px past the tall card's midpoint.
+            val (tall2, _) = heights()
+            holdInZone(1, -(tall2 / 2 + g + 20f), -10f, "Bench Press", "Squat", "Deadlift")
+
+            // Tall card down past a short one.
+            val (short3, _) = heights()
+            holdInZone(1, g + short3 / 2 + 20f, 10f, "Bench Press", "Deadlift", "Squat")
+
+            // Tall card up past a short one.
+            val (short4, _) = heights()
+            holdInZone(2, -(short4 / 2 + g + 20f), -10f, "Bench Press", "Squat", "Deadlift")
+        }
+    }
+
+    @Test
+    fun oneBigMoveAcrossTwoCardsMovesTheCardTwoPlaces() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openWorkout()
             waitForTitles("Bench Press", "Squat", "Deadlift")
-            assertEquals(listOf("Bench Press", "Squat", "Deadlift"), storedNames())
+            val span = top(TestTags.exerciseTitle(2)) - top(TestTags.exerciseTitle(0))
+            pressHandle(0)
+            // A single event that crosses both midpoints.
+            compose.onRoot().performTouchInput { moveBy(Offset(0f, span + 60f)) }
+            compose.waitForIdle()
+            releaseDrag()
+            waitForTitles("Squat", "Deadlift", "Bench Press")
+            assertEquals(listOf("Squat", "Deadlift", "Bench Press"), storedNames())
 
-            // Tall card down past a short one, then up again.
-            drag(1, top(TestTags.exerciseTitle(2)) - top(TestTags.exerciseTitle(1)) + 20f)
-            waitForTitles("Bench Press", "Deadlift", "Squat")
-            assertEquals(listOf("Bench Press", "Deadlift", "Squat"), storedNames())
-            drag(2, -(top(TestTags.exerciseTitle(2)) - top(TestTags.exerciseTitle(1)) + 20f))
+            // And back up two places in one event.
+            val up = top(TestTags.exerciseTitle(2)) - top(TestTags.exerciseTitle(0))
+            pressHandle(2)
+            compose.onRoot().performTouchInput { moveBy(Offset(0f, -(up + 60f))) }
+            compose.waitForIdle()
+            releaseDrag()
             waitForTitles("Bench Press", "Squat", "Deadlift")
             assertEquals(listOf("Bench Press", "Squat", "Deadlift"), storedNames())
         }
@@ -393,26 +460,6 @@ class WorkoutEditingUiTest {
             releaseDrag()
             waitForTitles("Bench Press", "Squat", "Deadlift")
             assertEquals(eight, storedNames())
-        }
-    }
-
-    @Test
-    fun holdingACardNearTheBottomEdgeScrollsTheList() {
-        addFiveMoreCards()
-        ActivityScenario.launch(MainActivity::class.java).use {
-            openWorkout()
-            waitForTitles("Bench Press", "Squat", "Deadlift")
-            val rootBottom = compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom
-            drag(0, rootBottom - 40f - handleY(0), release = false)
-            // Held near the bottom edge: the list scrolls until the last card is reached.
-            compose.waitUntil(10_000) {
-                compose.onAllNodes(hasText("Face Pull")).fetchSemanticsNodes().isNotEmpty()
-            }
-            releaseDrag()
-            compose.waitForIdle()
-            val names = storedNames()
-            assertEquals(eight.sorted(), names.sorted())
-            assertTrue("Bench Press moved down", names.indexOf("Bench Press") > 0)
         }
     }
 }
