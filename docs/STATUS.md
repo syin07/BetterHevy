@@ -1,4 +1,4 @@
-M7 IN PROGRESS. Version 1.0 (M0 to M6) is finished and released. M7 (planned values in routines, PRD section 4.10): the storage is merged (SAN-194); the workout placeholders, the routine editor and the routine's sheet on Home are with workers (SAN-195, SAN-196, SAN-197); the release is last (SAN-198). When M7 is merged, replace this paragraph with DONE.
+M7 IN PROGRESS. Version 1.0 (M0 to M6) is finished and released. M7 (planned values in routines, PRD section 4.10): the storage (SAN-194) and the workout placeholders (SAN-195) are merged; the routine editor and the routine's sheet on Home are with workers after a first review (SAN-196, SAN-197); the release is last (SAN-198). When M7 is merged, replace this paragraph with DONE.
 
 # Status
 
@@ -9,10 +9,12 @@ From the user's first feedback (2026-11-28): set a routine's reps, speed and so 
 | Issue | Module | What | State |
 | --- | --- | --- | --- |
 | SAN-194 | `data` (lead: schema) | Routines store a planned value for every set; database version 2 with a migration; backup format version 2 | Done (merge aa1d596, 2026-11-29) |
-| SAN-195 | `data` | Starting a routine shows its planned values as placeholders; one tap logs a planned set | In progress |
-| SAN-196 | `ui` | Routine editor: a set table per exercise | In progress |
-| SAN-197 | `ui` | Home: the routine's sheet lists planned values, with Edit beside Start | In progress |
+| SAN-195 | `data` | Starting a routine shows its planned values as placeholders; one tap logs a planned set | Done (merge 2524426, 2026-11-29) |
+| SAN-196 | `ui` | Routine editor: a set table per exercise | Sent back after review (hidden-column calculation, width of the 130% test) |
+| SAN-197 | `ui` | Home: the routine's sheet lists planned values, with Edit beside Start | Sent back after review (the 130% test did not run at 130%) |
 | SAN-198 | `app` (lead) | End-to-end check, upgrade over 1.0, docs, signed release | Blocked by SAN-195, SAN-196, SAN-197 |
+
+Left for SAN-198 from the reviews of SAN-195: the doc comment of `WorkoutRepository.startFromRoutine` still says "setCount empty rows"; `Mappers.kt` sorts the columns once per set instead of once per card; `docs/ARCHITECTURE.md` should say that ticked rows of finished workouts keep their plan columns and nothing reads them.
 
 What SAN-194 left for the others: the models and rules are in `docs/ARCHITECTURE.md` under "Routines and planned values". Until SAN-196 merges, the routine editor still saves set counts only, so saving a routine in it empties that routine's planned values (only a duplicate or an imported version 2 backup can have any yet). `scripts/verify-upgrade.py` still builds both versions from the current code; SAN-198 changes it to start from the released 1.0 file. That path was checked by hand for SAN-194: `~/setlist-release/Setlist-1.0.125.apk` with two routines, a finished workout and a workout in progress, then a release build of the new code installed over it, everything intact.
 
