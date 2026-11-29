@@ -213,7 +213,12 @@ class BackupRepository(private val db: SetlistDatabase, private val clock: Clock
             throw NewerVersionSignal(if (version > BigDecimal(Int.MAX_VALUE)) Int.MAX_VALUE else version.toInt())
         }
         if (version < BigDecimal.ONE || version.stripTrailingZeros().scale() > 0) throw noVersion
-        val tables = root["tables"] as? JsonObject ?: throw Bad("The backup file is damaged (no tables).")
+        val fileTables = root["tables"] as? JsonObject ?: throw Bad("The backup file is damaged (no tables).")
+        val tables = try {
+            BackupUpgrade.toCurrent(version.toInt(), fileTables)
+        } catch (e: BackupUpgrade.Damaged) {
+            throw damaged(e.table, e.index)
+        }
 
         val rows = LinkedHashMap<String, List<Array<Any?>>>()
         for (table in BackupFormat.TABLES) {
@@ -304,6 +309,7 @@ class BackupRepository(private val db: SetlistDatabase, private val clock: Clock
         references("sets", "workoutExerciseId", ids("workout_exercises"))
         references("routine_exercises", "routineId", ids("routines"))
         references("routine_exercises", "exerciseId", exerciseIds)
+        references("routine_sets", "routineExerciseId", ids("routine_exercises"))
 
         val finished = idx("workouts", "finishedAt")
         var active = 0
@@ -322,7 +328,7 @@ class BackupRepository(private val db: SetlistDatabase, private val clock: Clock
     companion object {
         private val LOCAL_KEYS_SQL = DEVICE_LOCAL_KEYS.joinToString(",") { "'$it'" }
         const val FORMAT = "setlist-backup"
-        const val VERSION = 1
+        const val VERSION = 2
         private const val MAX_BYTES = 32L * 1024 * 1024
         private const val TOO_LARGE = "The file is too large to be a Setlist backup."
         private const val NOT_A_BACKUP = "This is not a Setlist backup file."

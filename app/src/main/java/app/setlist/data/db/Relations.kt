@@ -62,6 +62,14 @@ data class RoutineExerciseWithExercise(
     val exercise: ExerciseEntity,
     @Relation(parentColumn = "exerciseId", entityColumn = "exerciseId")
     val columns: List<ExerciseColumnEntity>,
+    @Relation(parentColumn = "id", entityColumn = "routineExerciseId")
+    val sets: List<RoutineSetEntity>,
+)
+
+/** A stored routine set and the exercise it is planned for. */
+data class RoutineSetOfExercise(
+    @Embedded val set: RoutineSetEntity,
+    val exerciseId: Long,
 )
 
 data class RoutineWithExercises(

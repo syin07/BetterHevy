@@ -262,8 +262,8 @@ class ExerciseRepositoryTest {
         val b = make("B")
         val sql = db.openHelper.writableDatabase
         sql.execSQL("INSERT INTO routines (id, name, position, createdAt) VALUES (1, 'Push', 0, 0)")
-        sql.execSQL("INSERT INTO routine_exercises (routineId, exerciseId, position, setCount) VALUES (1, $a, 0, 3)")
-        sql.execSQL("INSERT INTO routine_exercises (routineId, exerciseId, position, setCount) VALUES (1, $b, 1, 3)")
+        sql.execSQL("INSERT INTO routine_exercises (routineId, exerciseId, position) VALUES (1, $a, 0)")
+        sql.execSQL("INSERT INTO routine_exercises (routineId, exerciseId, position) VALUES (1, $b, 1)")
         assertTrue(exercises.delete(a))
         assertEquals(1, count("routine_exercises"))
         assertEquals(1, count("routine_exercises WHERE exerciseId = $b"))

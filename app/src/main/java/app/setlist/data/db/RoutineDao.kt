@@ -12,7 +12,23 @@ abstract class RoutineDao {
     abstract suspend fun insertRoutine(routine: RoutineEntity): Long
 
     @Insert
-    abstract suspend fun insertEntries(entries: List<RoutineExerciseEntity>)
+    abstract suspend fun insertEntry(entry: RoutineExerciseEntity): Long
+
+    @Insert
+    abstract suspend fun insertSets(sets: List<RoutineSetEntity>)
+
+    /** Every stored set of the routine, with the exercise it belongs to. */
+    @Query(
+        """
+        SELECT s.*, re.exerciseId AS exerciseId FROM routine_sets s
+        JOIN routine_exercises re ON re.id = s.routineExerciseId
+        WHERE re.routineId = :routineId
+        """,
+    )
+    abstract suspend fun getSetsOfRoutine(routineId: Long): List<RoutineSetOfExercise>
+
+    @Query("SELECT * FROM exercise_columns WHERE exerciseId = :exerciseId ORDER BY position")
+    abstract suspend fun getColumns(exerciseId: Long): List<ExerciseColumnEntity>
 
     @Query("SELECT * FROM routines WHERE id = :id")
     abstract suspend fun getRoutine(id: Long): RoutineEntity?
@@ -31,6 +47,7 @@ abstract class RoutineDao {
     @Query("UPDATE routines SET name = :name WHERE id = :id")
     abstract suspend fun setName(id: Long, name: String)
 
+    /** Removes the routine's exercises; their sets go with them (CASCADE). */
     @Query("DELETE FROM routine_exercises WHERE routineId = :id")
     abstract suspend fun deleteEntries(id: Long)
 
