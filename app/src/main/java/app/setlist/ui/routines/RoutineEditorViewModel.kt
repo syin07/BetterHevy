@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * One planned set of an exercise being edited. [key] is the row's identity on screen (never
@@ -160,7 +162,15 @@ class RoutineEditorViewModel(
      * covers a draft restored after process death.
      */
     fun dropMissingExercises() {
-        viewModelScope.launch { followStoredExercises() }
+        // Counted like a column change: until the draft is known to be in step, Save waits.
+        beginPending()
+        viewModelScope.launch {
+            try {
+                followStoredExercises()
+            } finally {
+                endPending()
+            }
+        }
     }
 
     /**
@@ -178,15 +188,14 @@ class RoutineEditorViewModel(
         // Until the refresh has brought the stored planned values back into the draft, a Save
         // would store the draft's empty cells over them, and a second dialog would start from
         // the old columns. Both wait (see EditorState.Ready.columnsPending).
-        pendingColumns++
-        publish()
+        beginPending()
         writes.post(
             write = {
                 try {
                     exercises.setColumns(exercise.exerciseId, columns)
                 } catch (e: Throwable) {
                     // A failed write never calls `then`: the count comes down here instead.
-                    viewModelScope.launch { columnChangeDone() }
+                    viewModelScope.launch { endPending() }
                     throw e
                 }
             },
@@ -195,20 +204,34 @@ class RoutineEditorViewModel(
                     try {
                         followStoredExercises()
                     } finally {
-                        columnChangeDone()
+                        endPending()
                     }
                 }
             },
         )
     }
 
-    private fun columnChangeDone() {
-        if (pendingColumns > 0) pendingColumns--
-        publish()
+    /** Raised when a column write or a refresh starts, lowered when it has ended. Main thread only. */
+    private fun beginPending() {
+        pendingColumns++
+        if (_state.value is EditorState.Ready) publish()
     }
 
+    private fun endPending() {
+        if (pendingColumns > 0) pendingColumns--
+        // Before the routine has loaded there is no Ready state to publish; the load publishes the count.
+        if (_state.value is EditorState.Ready) publish()
+    }
+
+    /** One refresh at a time, so the last one to apply is the last one to have read. */
+    private val refreshLock = Mutex()
+
     private suspend fun followStoredExercises() {
-        run {
+        // The lock covers the whole read-and-apply. A refresh that started before a column write
+        // committed may read the old columns, but it applies them before any refresh that starts
+        // after the commit has read (that one waits for the lock, FIFO), so the last refresh to
+        // apply has always read the committed columns. The post-write refresh starts after the commit.
+        refreshLock.withLock {
             val ids = draft.exercises.map { it.exerciseId }.distinct()
             val found = ids.associateWith { exercises.get(it) }
             val missing = found.filterValues { it == null }.keys

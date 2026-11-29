@@ -177,6 +177,8 @@ class RoutineEditorColumnsTest {
             .getOrNull(SemanticsProperties.StateDescription) == "calculated"
 
     private fun save(routine: String) {
+        // Save waits while a refresh of the draft is in flight.
+        compose.waitUntil(10_000) { runCatching { compose.onNodeWithTag(TestTags.EDITOR_SAVE).assertIsEnabled() }.isSuccess }
         compose.onNodeWithTag(TestTags.EDITOR_SAVE).performClick()
         compose.waitForTag(TestTags.routineCard(routine))
     }
@@ -530,6 +532,14 @@ class RoutineEditorColumnsTest {
 
     private fun ready(vm: RoutineEditorViewModel) = vm.state.value as? EditorState.Ready
 
+    /** The view model is not thread-safe: every direct call runs on the main thread. */
+    private fun onMain(block: () -> Unit) =
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
+
+    /** The draft is loaded and no column write or refresh is in flight. */
+    private fun awaitSettled(vm: RoutineEditorViewModel) =
+        await("the draft to settle") { ready(vm)?.let { it.draft.exercises.isNotEmpty() && !it.columnsPending } == true }
+
     private fun await(what: String, ok: () -> Boolean) {
         val deadline = System.currentTimeMillis() + 5_000
         while (System.currentTimeMillis() < deadline) {
@@ -544,16 +554,18 @@ class RoutineEditorColumnsTest {
         val id = seed("Push", "Bench Press" to listOf(plan(100.0, 5)))
         setColumns("Bench Press", listOf(FieldType.REPS)) // the stored 100 is hidden now
         val vm = newViewModel(id)
-        await("the draft") { ready(vm)?.draft?.exercises?.size == 1 }
+        awaitSettled(vm)
         val key = ready(vm)!!.draft.exercises.single().key
         val gate = CompletableDeferred<Unit>()
         try {
             container.writes.post { gate.await() }
-            vm.setColumns(key, listOf(FieldType.REPS, FieldType.WEIGHT))
-            assertTrue(ready(vm)!!.columnsPending)
             var saved = false
-            vm.save { saved = true }
-            vm.setColumns(key, listOf(FieldType.REPS)) // would revert the change just made
+            onMain {
+                vm.setColumns(key, listOf(FieldType.REPS, FieldType.WEIGHT))
+                vm.save { saved = true }
+                vm.setColumns(key, listOf(FieldType.REPS)) // would revert the change just made
+            }
+            assertTrue(ready(vm)!!.columnsPending)
             Thread.sleep(300)
             assertFalse("save ran while the change was pending", saved)
             assertFalse(ready(vm)!!.saving)
@@ -567,7 +579,7 @@ class RoutineEditorColumnsTest {
         }
         assertEquals(listOf(FieldType.REPS, FieldType.WEIGHT), storedColumns("Bench Press"))
         var saved = false
-        vm.save { saved = true }
+        onMain { vm.save { saved = true } }
         await("the save") { saved }
         assertEquals(100.0, stored(id).exercises.single().sets.single().values.weightKg!!, 0.001)
     }
@@ -576,15 +588,62 @@ class RoutineEditorColumnsTest {
     fun aFailedColumnWriteDoesNotLeaveSaveDisabled() {
         val id = seed("Push", "Bench Press" to listOf(plan(100.0, 5)))
         val vm = newViewModel(id)
-        await("the draft") { ready(vm)?.draft?.exercises?.size == 1 }
+        awaitSettled(vm)
         val key = ready(vm)!!.draft.exercises.single().key
         // Six columns: the repository refuses them, so the write fails and `then` never runs.
-        vm.setColumns(key, FieldType.entries.take(6))
+        onMain { vm.setColumns(key, FieldType.entries.take(6)) }
         await("the failed write to be over") { ready(vm)?.columnsPending == false }
         assertEquals(listOf(FieldType.WEIGHT, FieldType.REPS), storedColumns("Bench Press"))
         var saved = false
-        vm.save { saved = true }
+        onMain { vm.save { saved = true } }
         await("the save") { saved }
+    }
+
+    @Test
+    fun aResumeRefreshCountsAsPendingSoSaveWaitsForIt() {
+        val id = seed("Push", "Bench Press" to listOf(plan(100.0, 5)))
+        val vm = newViewModel(id)
+        awaitSettled(vm)
+        var pending = false
+        var savingNow = true
+        var saved = false
+        onMain {
+            // As ON_RESUME does. The refresh cannot end while this main-thread block runs.
+            vm.dropMissingExercises()
+            pending = ready(vm)!!.columnsPending
+            vm.save { saved = true }
+            savingNow = ready(vm)!!.saving
+        }
+        assertTrue(pending)
+        assertFalse("save started during a refresh", savingNow)
+        awaitSettled(vm)
+        assertFalse(saved)
+        onMain { vm.save { saved = true } }
+        await("the save") { saved }
+    }
+
+    @Test
+    fun overlappingRefreshesEndOnTheStoredColumns() {
+        val id = seed("Push", "Bench Press" to listOf(plan(100.0, 5)))
+        val vm = newViewModel(id)
+        awaitSettled(vm)
+        val key = ready(vm)!!.draft.exercises.single().key
+        repeat(10) { i ->
+            val target = if (i % 2 == 0) listOf(FieldType.REPS) else listOf(FieldType.WEIGHT, FieldType.REPS)
+            // A column change followed at once by a resume refresh, which may read before or after the commit.
+            onMain {
+                vm.setColumns(key, target)
+                vm.dropMissingExercises()
+            }
+            awaitSettled(vm)
+            assertEquals(target, storedColumns("Bench Press"))
+            assertEquals("round $i", target, ready(vm)!!.draft.exercises.single().columns)
+        }
+        assertEquals(100.0, ready(vm)!!.draft.exercises.single().sets.single().values.weightKg!!, 0.001)
+        var saved = false
+        onMain { vm.save { saved = true } }
+        await("the save") { saved }
+        assertEquals(100.0, stored(id).exercises.single().sets.single().values.weightKg!!, 0.001)
     }
 
     @Test
@@ -621,6 +680,54 @@ class RoutineEditorColumnsTest {
     }
 
     // ---- Layout ----
+
+    @Test
+    fun atLargeFontScaleFiveColumnsInTheDialogShowTheNoteTheLimitAndWholeRows() {
+        val scenario = ActivityScenario.launch(ComponentActivity::class.java)
+        scenario.onActivity {
+            it.setContent {
+                val base = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 1.3f)) {
+                    SetlistTheme {
+                        Box(Modifier.width(264.dp).testTag("dialogContent")) {
+                            EditColumnsContent(columns = fiveColumns, onChange = {}, note = note)
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val content = compose.onNodeWithTag("dialogContent").fetchSemanticsNode().boundsInRoot
+        val noteNode = compose.onNodeWithText(note).fetchSemanticsNode()
+        val layout = layoutOf(noteNode)
+        assertEquals("the test must run at 130% font", 1.3f, layout.layoutInput.density.fontScale, 0.001f)
+        assertFalse("the note is clipped", layout.didOverflowHeight || layout.didOverflowWidth)
+        within(content, noteNode.boundsInRoot)
+        compose.onNodeWithText(note).assertIsDisplayed()
+        val limit = "A set can have at most ${FieldType.MAX_COLUMNS} columns."
+        compose.onNodeWithText(limit).assertIsDisplayed()
+        val limitNode = compose.onNodeWithText(limit).fetchSemanticsNode()
+        val limitLayout = layoutOf(limitNode)
+        assertFalse("the limit line is cut in height", limitLayout.didOverflowHeight)
+        within(content, limitNode.boundsInRoot)
+        for (line in 0 until limitLayout.lineCount) {
+            val w = limitLayout.getLineRight(line) - limitLayout.getLineLeft(line)
+            assertTrue("limit line $line is clipped: $w in ${limitNode.boundsInRoot}", w <= limitNode.boundsInRoot.width + 1f)
+        }
+        val minHeight = 48 * compose.onNodeWithTag("dialogContent").fetchSemanticsNode().layoutInfo.density.density - 0.5f
+        for (field in fiveColumns) {
+            compose.onNodeWithTag(TestTags.columnRow(field.name)).assertIsDisplayed()
+            val row = compose.onNodeWithTag(TestTags.columnRow(field.name)).fetchSemanticsNode().boundsInRoot
+            assertTrue("row $field under 48 dp: $row", row.height >= minHeight)
+            within(content, row)
+            for (tag in listOf(TestTags.columnUp(field.name), TestTags.columnDown(field.name), TestTags.columnRemove(field.name))) {
+                // Enabled or not, each button is whole inside its row.
+                val b = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+                within(content, b)
+            }
+        }
+        scenario.close()
+    }
 
     private val fiveColumns = listOf(
         FieldType.WEIGHT, FieldType.DISTANCE, FieldType.DURATION, FieldType.PACE, FieldType.INCLINE,
