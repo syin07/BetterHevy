@@ -291,8 +291,10 @@ class WorkoutRepository(
 
     /**
      * Starts a workout from a routine: named after it, routineId set, one card per
-     * routine exercise in order with setCount empty rows. If a workout is already
-     * active, returns its id and changes nothing. Null if the routine does not exist.
+     * routine exercise in order, one empty, unticked row per routine set. Each row
+     * carries a copy of that set's planned values (its plan, PRD 4.10), which reach the
+     * screen as placeholders. If a workout is already active, returns its id and
+     * changes nothing. Null if the routine does not exist.
      */
     suspend fun startFromRoutine(routineId: Long): Long? = db.withTransaction {
         dao.getActive()?.let { return@withTransaction it.id }

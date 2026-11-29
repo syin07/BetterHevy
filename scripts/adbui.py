@@ -105,3 +105,59 @@ def on_screen(label: str) -> bool:
 def texts():
     """Every text and description currently on screen."""
     return [text or desc for text, desc, _, _ in nodes() if text or desc]
+
+
+def find_all(label: str):
+    """Centres of every node whose text or description equals label, top to bottom."""
+    return [(x, y) for text, desc, x, y in nodes() if text == label or desc == label]
+
+
+def tap_nth(label: str, index: int, pause: float = 1.0):
+    """Taps the index-th node with this label (-1 is the last one on screen)."""
+    deadline = time.time() + 10.0
+    while True:
+        hits = find_all(label)
+        if len(hits) > (index if index >= 0 else -index - 1):
+            break
+        if time.time() > deadline:
+            raise SystemExit(f"FAIL: '{label}' (number {index}) is not on screen")
+        time.sleep(0.5)
+    x, y = hits[index]
+    adb("shell", "input", "tap", str(x), str(y))
+    time.sleep(pause)
+
+
+def back(pause: float = 0.8):
+    """The system Back key: hides the keyboard, or leaves the screen."""
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(pause)
+
+
+def pick_exercise(name: str):
+    """From a screen with an "Add exercise" button: opens the picker, searches and picks."""
+    tap("Add exercise", 1.5)
+    if on_screen("Clear search"):
+        tap("Clear search", 0.6)
+    type_into("Search exercises", name.replace(" ", "%s"))
+    time.sleep(0.8)
+    # The search field itself now holds the name; the list entry is the last match.
+    tap_nth(name, -1, 1.5)
+
+
+def descriptions(prefix: str):
+    """Every text or description on screen that starts with prefix, top to bottom."""
+    return [t for t in texts() if t.startswith(prefix)]
+
+
+def placeholder_text(label: str) -> str:
+    """The greyed text shown inside the empty set field described by label ("" if none).
+
+    A typed value is the field's own text; a placeholder is a separate text drawn in
+    the middle of the field.
+    """
+    x, y = find(label)
+    for text, desc, nx, ny in nodes():
+        if text and desc != label and abs(nx - x) <= 40 and abs(ny - y) <= 40:
+            return text
+    return ""
+

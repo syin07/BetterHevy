@@ -84,18 +84,20 @@ internal fun SetEntity.toModel(placeholder: SetValues? = null) = WorkoutSet(
     placeholder = placeholder,
 )
 
-internal fun WorkoutExerciseWithSets.toModel(previous: List<SetEntity>? = null) = WorkoutExercise(
-    id = workoutExercise.id,
-    exerciseId = workoutExercise.exerciseId,
-    name = exercise.name,
-    position = workoutExercise.position,
-    note = workoutExercise.note,
-    columns = columns.sortedBy { it.position }.map { it.field },
-    sets = sets.sortedWith(compareBy({ it.position }, { it.id })).mapIndexed { i, s ->
-        val cols = columns.sortedBy { it.position }.map { it.field }
-        s.toModel(if (previous == null) null else s.placeholderResult(previous.getOrNull(i), cols)?.values)
-    },
-)
+internal fun WorkoutExerciseWithSets.toModel(previous: List<SetEntity>? = null): WorkoutExercise {
+    val fields = columns.sortedBy { it.position }.map { it.field }
+    return WorkoutExercise(
+        id = workoutExercise.id,
+        exerciseId = workoutExercise.exerciseId,
+        name = exercise.name,
+        position = workoutExercise.position,
+        note = workoutExercise.note,
+        columns = fields,
+        sets = sets.sortedWith(compareBy({ it.position }, { it.id })).mapIndexed { i, s ->
+            s.toModel(if (previous == null) null else s.placeholderResult(previous.getOrNull(i), fields)?.values)
+        },
+    )
+}
 
 /** [previous] maps exerciseId to the previous workout's sets in order; null for a finished workout (no placeholders). */
 internal fun WorkoutWithExercises.toModel(previous: Map<Long, List<SetEntity>>? = null) = WorkoutDetail(

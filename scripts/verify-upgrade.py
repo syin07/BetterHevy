@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
-"""Upgrade check (PRD 2.3 and milestone M6, line 2).
+"""Upgrade check (PRD 2.3; milestones M6 and M7).
 
-Builds the signed release APK twice from the current code, as version code 1 and as
-version code 2, then on the headless lead emulator: installs version 1, logs a
-finished workout, saves a routine and leaves a second workout in progress with typed
-values, installs version 2 over it (no uninstall), and checks that the finished
-workout, the routine and the workout in progress with its typed values are all
-still there.
+Installs the released version 1.0 on the headless lead emulator, uses it the way the
+user has (two routines with different set counts, a finished workout, and a workout
+started from a routine left in progress with typed values), then installs a release
+build of the current code over it, without uninstalling, and checks that everything
+is still there. That update runs the database migrations on a database that the
+released app really created.
 
-    scripts/verify-upgrade.py
+    scripts/verify-upgrade.py                  from ~/setlist-release/Setlist-1.0.125.apk
+    scripts/verify-upgrade.py --from OLD.apk   from another released file
 
 Exits 0 when everything is intact, 1 otherwise. The app is uninstalled from the lead
 emulator at the start and at the end, whatever the outcome (a release build and a
 debug build are signed with different keys and cannot replace each other), so any
-app data on that emulator is lost. Needs the release key (run scripts/release.sh once).
+app data on that emulator is lost. Needs the release key in ~/setlist-release/.
+
+If the released file is gone, rebuild it from the commit it was made from:
+    git worktree add /tmp/setlist-1.0 f3dea2d && cd /tmp/setlist-1.0 \\
+      && ./gw :app:assembleRelease -Psetlist.versionCode=125
+and pass app/build/outputs/apk/release/app-release.apk from there with --from.
 """
 
 import os
@@ -23,15 +29,19 @@ import sys
 import tempfile
 import time
 
-from adbui import ACTIVITY, PACKAGE, adb, field_text, find, on_screen, tap, texts, type_into
+from adbui import (
+    ACTIVITY, PACKAGE, adb, back, descriptions, field_text, find, on_screen, pick_exercise, tap, tap_nth,
+    texts, type_into,
+)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APK = os.path.join(ROOT, "app", "build", "outputs", "apk", "release", "app-release.apk")
+RELEASED = os.path.expanduser("~/setlist-release/Setlist-1.0.125.apk")
 
 
 def build(version_code: int, to: str):
-    """Builds the signed release APK with the given version code."""
-    print(f"Building the release APK with version code {version_code}...")
+    """Builds the signed release APK of the current code with the given version code."""
+    print(f"Building the release APK of the current code with version code {version_code}...")
     result = subprocess.run(
         [os.path.join(ROOT, "gw"), ":app:assembleRelease", f"-Psetlist.versionCode={version_code}"],
         capture_output=True, text=True, cwd=ROOT,
@@ -42,16 +52,11 @@ def build(version_code: int, to: str):
     shutil.copy(APK, to)
 
 
-def installed_version() -> str:
+def installed_version() -> int:
     for line in adb("shell", "dumpsys", "package", PACKAGE).splitlines():
         if "versionCode=" in line:
-            return line.strip().split("versionCode=")[1].split()[0]
-    return "?"
-
-
-def hide_keyboard():
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(0.5)
+            return int(line.strip().split("versionCode=")[1].split()[0])
+    return -1
 
 
 def history_rows():
@@ -60,9 +65,14 @@ def history_rows():
 
 
 def main() -> int:
+    old = RELEASED
+    if "--from" in sys.argv:
+        old = sys.argv[sys.argv.index("--from") + 1]
+    if not os.path.isfile(old):
+        raise SystemExit(f"FAIL: the released app file {old} is not there (see the top of this script)")
     work = tempfile.mkdtemp(prefix="setlist-upgrade-")
     try:
-        return check(work)
+        return check(old, work)
     finally:
         # Always leave the lead emulator without the release build: a debug build is
         # signed with another key and could not be installed over it.
@@ -70,34 +80,33 @@ def main() -> int:
         shutil.rmtree(work, ignore_errors=True)
 
 
-def check(work: str) -> int:
-    v1, v2 = os.path.join(work, "v1.apk"), os.path.join(work, "v2.apk")
-    build(1, v1)
-    build(2, v2)
-
-    adb("uninstall", PACKAGE, check=False)
-    adb("install", v1, timeout=120)
-    if installed_version() != "1":
-        raise SystemExit(f"FAIL: expected version code 1 installed, found {installed_version()}")
-    adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS", check=False)
-    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
-
-    # A routine.
+def use_the_old_version():
+    """What the user has done in the released version before the update arrives."""
+    # A routine with set counts that are not the default: Bench Press 4 sets, Squat 2 sets.
     tap("New routine", 1.5)
     type_into("Routine name", "Upgrade%sroutine")
-    hide_keyboard()
-    tap("Add exercise", 1.5)
-    tap("Bench Press", 1.5)
+    back()
+    pick_exercise("Bench Press")
+    pick_exercise("Squat")
+    tap_nth("+", 0, 0.6)
+    tap_nth("−", 1, 0.6)
     tap("Save", 1.5)
     find("Upgrade routine")
 
+    # A second routine, for a run: Treadmill run, 3 sets.
+    tap("New routine", 1.5)
+    type_into("Routine name", "Run%sday")
+    back()
+    pick_exercise("Treadmill run")
+    tap("Save", 1.5)
+    find("Run day")
+
     # A finished workout.
     tap("Start workout", 1.5)
-    tap("Add exercise", 1.5)
-    tap("Bench Press", 1.5)
+    pick_exercise("Bench Press")
     type_into("Weight, set 1", "61.5")
     type_into("Reps, set 1", "7")
-    hide_keyboard()
+    back()
     tap("Set 1 done", 0.8)
     tap("Finish", 1.0)
     if on_screen("Finish workout?"):
@@ -105,57 +114,117 @@ def check(work: str) -> int:
     time.sleep(1.5)
     # Whatever the app shows after finishing, get back to Home.
     if not on_screen("Home"):
-        adb("shell", "input", "keyevent", "4")
-        time.sleep(1.0)
+        back(1.0)
     tap("Home", 1.0)
 
-    # A workout in progress with typed, unticked values.
-    tap("Start workout", 1.5)
-    tap("Add exercise", 1.5)
-    tap("Arnold Press", 1.5)
+    # A workout started from the first routine, left in progress with typed, unticked values.
+    tap("Upgrade routine", 1.5)
+    tap("Start", 2.0)
     typed = {"Weight, set 1": "22.5", "Reps, set 1": "11"}
     for label, value in typed.items():
         type_into(label, value)
-    hide_keyboard()
+    back()
+    tap("Close workout view", 1.0)
+    return typed
+
+
+def check(old: str, work: str) -> int:
+    new = os.path.join(work, "new.apk")
+    new_code = int(subprocess.run(
+        ["git", "rev-list", "--count", "HEAD"], capture_output=True, text=True, cwd=ROOT, check=True,
+    ).stdout.strip())
+    build(new_code, new)
+
+    adb("uninstall", PACKAGE, check=False)
+    adb("install", old, timeout=180)
+    old_code = installed_version()
+    print(f"Installed the released version (version code {old_code}).")
+    if old_code >= new_code:
+        raise SystemExit(f"FAIL: the current code's version code {new_code} is not above the released {old_code}")
+    adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS", check=False)
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    find("Start workout", timeout=30)
+
+    typed = use_the_old_version()
 
     # What History shows before the update (with the workout in progress still open).
-    tap("Close workout view", 1.0)
     tap("History", 1.5)
     history_before = history_rows()
     if not any("1 exercise" in t for t in history_before):
         raise SystemExit(f"FAIL: the finished workout is not in History before the update: {history_before}")
 
-    # The update: install version 2 over version 1, keeping the data.
-    adb("install", "-r", v2, timeout=120)
+    # The update: install the new version over the old one, keeping the data.
+    adb("logcat", "-c")
+    adb("install", "-r", new, timeout=180)
     version = installed_version()
     adb("shell", "am", "start", "-W", "-n", ACTIVITY)
-    time.sleep(1.5)
+    time.sleep(2.0)
 
     failures = []
-    if version != "2":
-        failures.append(f"version code after the update is {version}, expected 2")
-    if not on_screen("Upgrade routine"):
-        failures.append("the routine is gone after the update")
+    if version != new_code:
+        failures.append(f"version code after the update is {version}, expected {new_code}")
+
+    # History is unchanged.
+    tap("History", 1.5)
+    history_after = history_rows()
+    if history_after != history_before:
+        failures.append(f"History changed across the update: {history_before} -> {history_after}")
+    tap("Home", 1.5)
+
+    # The workout in progress: typed values and the routine's rows (4 and 2).
     if on_screen("Resume workout"):
         tap("Resume workout", 1.5)
         for label, value in typed.items():
             shown = field_text(label)
             if shown != value:
                 failures.append(f"{label}: typed {value}, shows '{shown}' after the update")
+        rows = len(descriptions("Weight, set "))
+        if rows != 6:
+            failures.append(f"the workout in progress has {rows} rows after the update, expected 4 + 2")
         tap("Close workout view", 1.0)
     else:
         failures.append("the workout in progress is gone after the update")
-    tap("History", 1.5)
-    history_after = history_rows()
-    if history_after != history_before:
-        failures.append(f"History changed across the update: {history_before} -> {history_after}")
+
+    # The routines: same exercises in the same order, same set counts, nothing planned.
+    for routine, expected in (("Upgrade routine", [("Bench Press", 4), ("Squat", 2)]), ("Run day", [("Treadmill run", 3)])):
+        if not on_screen(routine):
+            failures.append(f"the routine '{routine}' is gone after the update")
+            continue
+        tap_nth(routine, 0, 1.5)
+        shown = texts()
+        names = [t for t in shown if t in [name for name, _ in expected]]
+        sets = [t for t in shown if t.startswith("Set ") and ":" in t]
+        want_sets = [f"Set {n + 1}: nothing planned" for _, count in expected for n in range(count)]
+        if names != [name for name, _ in expected]:
+            failures.append(f"'{routine}' lists {names} after the update, expected {[n for n, _ in expected]}")
+        if sets != want_sets:
+            failures.append(f"'{routine}' shows sets {sets} after the update, expected {want_sets}")
+        back()
+
+    # The migrated routine takes planned values: type them in the editor, and the sheet shows them.
+    if on_screen("Upgrade routine"):
+        tap_nth("Upgrade routine", 0, 1.5)
+        tap("Edit", 2.0)
+        type_into("Weight, set 1", "50")
+        type_into("Reps, set 1", "5")
+        back()
+        tap("Save", 2.0)
+        planned = [t for t in texts() if t.startswith("Set 1: Weight 50")]
+        if not planned or "Reps 5" not in planned[0]:
+            failures.append(f"a planned value typed after the update is not on the routine's sheet: {descriptions('Set ')}")
+        back()
+
+    crashes = adb("logcat", "-d", "-s", "AndroidRuntime:E").strip()
+    if "FATAL EXCEPTION" in crashes:
+        failures.append("the app crashed after the update:\n" + crashes[-1500:])
 
     if failures:
         for failure in failures:
             print("FAIL:", failure)
         return 1
-    print("OK: version 2 installed over version 1; the finished workout, the routine and the "
-          "workout in progress with its typed values are intact")
+    print(f"OK: version code {new_code} installed over the released version {old_code}; both routines with their "
+          "exercises and set counts, the finished workout and the workout in progress with its typed values are intact, "
+          "and the migrated routine accepts planned values")
     return 0
 
 
