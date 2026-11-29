@@ -1,4 +1,4 @@
-DONE. Version 1.1 (milestone M7, planned values in routines) is finished on top of the released version 1.0. Every milestone checklist item in `docs/PRD.md` (M0 to M7) that an agent can do is merged to `main` through the merge gate, and the full test suite passes on `main` (2026-11-29, commit 18d1047: unit tests, lint, the no-INTERNET check and 492 emulator tests, 0 failures). The signed app file is `~/setlist-release/Setlist-1.1.157.apk`; it installs over the 1.0 that is on the phone and keeps everything.
+DONE. Version 1.1 (milestone M7, planned values in routines) is finished on top of the released version 1.0. Every milestone checklist item in `docs/PRD.md` (M0 to M7) that an agent can do is merged to `main` through the merge gate, and the full test suite passes on `main` (2026-11-29: unit tests, lint, the no-INTERNET check and 492 emulator tests, 0 failures; run on 18d1047, the last commit that changes code, and again on the head of `main` after the documentation commits that follow it). The signed app file is `~/setlist-release/Setlist-1.1.157.apk`; it installs over the 1.0 that is on the phone and keeps everything.
 
 # Status
 
@@ -21,6 +21,22 @@ What he can do now:
 | SAN-196 | `ui` | Routine editor: a set table per exercise | Done (merge 96b1481) |
 | SAN-197 | `ui` | Home: the routine's sheet lists planned values, with Edit beside Start | Done (merge eb344ca) |
 | SAN-198 | `app` (lead) | End-to-end check, upgrade over 1.0, docs, signed release | Done (merge 18d1047) |
+
+The M7 checklist of PRD section 6, line by line, against what is on `main`:
+
+| PRD M7 item | Merged with | Shown by |
+| --- | --- | --- |
+| Each set of a routine can hold a planned value for each column; 1.0 routines keep exercises and set counts (migration test) | SAN-194 | `MigrationTest.version1To2KeepsRoutinesAndTheirSetCounts`; `RoutinePlanRepositoryTest` (`plannedValuesAreStoredAndReadBack`, `everyFieldCanBePlanned`, `anExerciseHasOneToTwentySets`) |
+| Routine editor: a set table per exercise; add a set copying the row above; remove a set; formats, units and auto-calculation of a workout; the draft survives rotation and process death | SAN-196 | `RoutineEditorPlanTest` (`aNewExerciseStartsWithThreeEmptyRowsAndItsColumns`, `addSetCopiesTheRowAboveAndStopsAtTwenty`, `removeSetRemovesTheRightRowAndIsDisabledOnTheLastOne`, `typedValuesAreStoredInSiUnitsWithTheUnitSettingApplied`, `aWrongDurationIsRejectedAsOnTheWorkoutScreen`, `theThirdOfDistanceDurationAndSpeedIsCalculatedAndTypedValuesWin`, `theDraftWithTypedValuesSurvivesRecreation`, `theDraftIsRestoredFromTheSavedState`); by hand: the app process killed with the editor open, the draft came back |
+| A routine's sheet on Home lists every set with its planned values and has Edit beside Start | SAN-197 | `RoutineSheetTest` (`theSheetListsEverySetWithItsPlannedValuesAndDashesForEmptyOnes`, `editOpensTheEditorAndSavingComesBackToTheOpenSheetWithNewValues`, `startStillStartsTheWorkoutWithTheRoutinesRows`) |
+| Starting a routine shows planned values as placeholders ahead of last time's, with the distance, duration and speed rule; ticking a planned set logs it with one tap | SAN-195 | `PlaceholdersTest` (JVM); `WorkoutPlanRepositoryTest` (`planBeatsLastTimePerField`, `onePlannedOfTheThreeKeepsLastTimesOthersOut`, `plannedDistanceAndDurationShowTwelveKmhAndTicksLogThem`); `RoutinePlanWorkoutUiTest` |
+| A workout in progress keeps its plan when the routine is edited or deleted, and after a force stop | SAN-195, SAN-198 | `WorkoutPlanRepositoryTest` (`editingTheRoutineAfterTheStartChangesNothing`, `deletingTheRoutineAfterTheStartChangesNothing`); `scripts/verify-force-stop.py` |
+| Duplicate copies planned values; Save as routine leaves them empty; a removed column's planned values are kept and unused | SAN-194, SAN-195, SAN-196 | `RoutinePlanRepositoryTest` (`duplicateCopiesPlannedValuesIncludingThoseOfRemovedColumns`, `saveAsRoutineLeavesEveryPlannedValueEmpty`, `aRemovedColumnsPlannedValuesAreKeptUnseenAndComeBack`); `WorkoutPlanRepositoryTest.removingAColumnHidesItsPlanAndAddingItBackShowsItAgain`; `RoutineEditorPlanTest.aValueHiddenByARemovedColumnSurvivesEditingTheRoutine` |
+| Export then import restores planned values (automated test); the frozen version 1 backup still imports | SAN-194 | `BackupRepositoryTest` (`exportThenImportRestoresPlannedValues`, `frozenVersion2BackupImportsWithItsPlannedValues`, `frozenVersion1BackupStillImports`) |
+| A new signed release installs over version 1.0 with routines, finished workouts and a workout in progress intact | SAN-198 | `scripts/verify-upgrade.py --to ~/setlist-release/Setlist-1.1.157.apk`: OK |
+| Full test suite passes on main; `docs/STATUS.md` begins with DONE | SAN-198 | `scripts/check.sh` on `main`: OK, 492 emulator tests, 0 failures; this file |
+
+Each of the five issues went through the merge gate of `docs/WORKFLOW.md`: the full suite on the branch after rebasing on `main`, new tests, the feature run on the headless emulator by the lead, every acceptance criterion ticked on the issue, a PASS from the independent reviewer, and the docs updated. The PRD keeps its checklist boxes unticked for every milestone; this table and the tracker hold the state.
 
 How M7 was verified, beyond the test suite:
 
