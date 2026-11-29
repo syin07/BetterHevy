@@ -10,6 +10,8 @@ released app really created.
 
     scripts/verify-upgrade.py                  from ~/setlist-release/Setlist-1.0.125.apk
     scripts/verify-upgrade.py --from OLD.apk   from another released file
+    scripts/verify-upgrade.py --to NEW.apk     to a release file that is already built
+                                               (for example the one scripts/release.sh made)
 
 Exits 0 when everything is intact, 1 otherwise. The app is uninstalled from the lead
 emulator at the start and at the end, whatever the outcome (a release build and a
@@ -130,10 +132,17 @@ def use_the_old_version():
 
 def check(old: str, work: str) -> int:
     new = os.path.join(work, "new.apk")
-    new_code = int(subprocess.run(
-        ["git", "rev-list", "--count", "HEAD"], capture_output=True, text=True, cwd=ROOT, check=True,
-    ).stdout.strip())
-    build(new_code, new)
+    if "--to" in sys.argv:
+        shutil.copy(sys.argv[sys.argv.index("--to") + 1], new)
+        adb("uninstall", PACKAGE, check=False)
+        adb("install", new, timeout=180)
+        new_code = installed_version()
+        print(f"The new version is the given file (version code {new_code}).")
+    else:
+        new_code = int(subprocess.run(
+            ["git", "rev-list", "--count", "HEAD"], capture_output=True, text=True, cwd=ROOT, check=True,
+        ).stdout.strip())
+        build(new_code, new)
 
     adb("uninstall", PACKAGE, check=False)
     adb("install", old, timeout=180)
