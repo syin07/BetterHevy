@@ -149,15 +149,52 @@ def descriptions(prefix: str):
     return [t for t in texts() if t.startswith(prefix)]
 
 
-def placeholder_text(label: str) -> str:
-    """The greyed text shown inside the empty set field described by label ("" if none).
+def _cells():
+    """Every node on screen as (class, text, description, (x1, y1, x2, y2), checked)."""
+    for _ in range(10):
+        adb("shell", "rm", "-f", DUMP)
+        dumped = adb("shell", "uiautomator", "dump", DUMP, check=False)
+        if "dumped to" in dumped:
+            break
+        time.sleep(0.5)
+    else:
+        raise SystemExit("FAIL: could not read the screen (uiautomator dump kept failing)")
+    found = []
+    for node in ET.fromstring(adb("shell", "cat", DUMP)).iter("node"):
+        match = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+        if match:
+            found.append((
+                node.get("class", ""), node.get("text", ""), node.get("content-desc", ""),
+                tuple(map(int, match.groups())), node.get("checked") == "true",
+            ))
+    return found
 
-    A typed value is the field's own text; a placeholder is a separate text drawn in
-    the middle of the field.
+
+def set_field(label: str):
+    """What the set field described by label holds, as (typed, placeholder).
+
+    `typed` is the value in the field itself ("" when it is empty); `placeholder` is the
+    greyed text an empty field shows ("" when there is none). A typed value is an editable
+    text with the field's own bounds; a placeholder is a plain text drawn inside them.
     """
-    x, y = find(label)
-    for text, desc, nx, ny in nodes():
-        if text and desc != label and abs(nx - x) <= 40 and abs(ny - y) <= 40:
-            return text
-    return ""
+    cells = _cells()
+    bounds = next((b for _, _, desc, b, _ in cells if desc == label), None)
+    if bounds is None:
+        raise SystemExit(f"FAIL: '{label}' is not on screen")
+    x1, y1, x2, y2 = bounds
+    typed = next((text for cls, text, _, b, _ in cells if cls.endswith("EditText") and b == bounds), "")
+    inside = [
+        text for cls, text, _, (a1, b1, a2, b2), _ in cells
+        if text and cls.endswith("TextView") and a1 >= x1 and b1 >= y1 and a2 <= x2 and b2 <= y2
+    ]
+    return typed, ("" if typed else (inside[0] if inside else ""))
 
+
+def placeholder_text(label: str) -> str:
+    """The greyed text shown in the empty set field described by label ("" if none)."""
+    return set_field(label)[1]
+
+
+def is_checked(label: str) -> bool:
+    """Whether the checkbox described by label is ticked."""
+    return any(desc == label and checked for _, _, desc, _, checked in _cells())

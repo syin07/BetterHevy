@@ -22,7 +22,7 @@ import time
 
 from adbui import (
     ACTIVITY, DUMP, PACKAGE, adb, back, descriptions, field_text, find, nodes, on_screen, pick_exercise,
-    placeholder_text, tap, timer_seconds, type_into,
+    is_checked, set_field, tap, timer_seconds, type_into,
 )
 
 KILLED_FOR_SECONDS = 8
@@ -125,9 +125,9 @@ def planned_routine_check():
     tap("Start", 2.0)
     find("Weight, set 1")
     for label, value in planned.items():
-        shown = placeholder_text(label)
-        if shown != value:
-            failures.append(f"{label}: planned {value}, placeholder shows '{shown}' before the kill")
+        typed_now, greyed = set_field(label)
+        if typed_now != "" or greyed != value:
+            failures.append(f"{label}: planned {value}, before the kill the field holds '{typed_now}' with placeholder '{greyed}'")
 
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "rm", "-f", DUMP)
@@ -138,17 +138,19 @@ def planned_routine_check():
 
     # The workout still carries its plan: greyed, not logged.
     for label, value in planned.items():
-        if field_text(label) not in ("", value) or placeholder_text(label) != value:
-            failures.append(
-                f"{label}: planned {value}, after the kill the field shows '{field_text(label)}' "
-                f"with placeholder '{placeholder_text(label)}'"
-            )
+        typed_now, greyed = set_field(label)
+        if typed_now != "" or greyed != value:
+            failures.append(f"{label}: planned {value}, after the kill the field holds '{typed_now}' with placeholder '{greyed}'")
+    if is_checked("Set 1 done"):
+        failures.append("set 1 is ticked after the kill although nothing was ticked")
     # One tap logs the planned set.
     tap("Set 1 done", 1.0)
+    if not is_checked("Set 1 done"):
+        failures.append("set 1 could not be ticked after the kill")
     for label in ("Weight, set 1", "Reps, set 1"):
-        nodes_now = [(text, desc) for text, desc, _, _ in nodes() if desc == label]
-        if not nodes_now or nodes_now[0][0] != planned[label]:
-            failures.append(f"{label}: ticking after the kill logged {nodes_now}, expected {planned[label]}")
+        logged = set_field(label)[0]
+        if logged != planned[label]:
+            failures.append(f"{label}: ticking after the kill logged '{logged}', expected {planned[label]}")
 
     # The routine still holds its plan.
     tap("Close workout view", 1.0)
