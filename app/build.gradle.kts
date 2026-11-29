@@ -37,7 +37,7 @@ android {
         // version code, so Settings shows exactly which build is installed.
         val code = (findProperty("setlist.versionCode") as String?)?.toInt() ?: 1
         versionCode = code
-        versionName = "1.1.$code"
+        versionName = "1.2.$code"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A test that hangs fails after two minutes instead of holding the shared
         // emulator (and every other worktree's test run) forever.
