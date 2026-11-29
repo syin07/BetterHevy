@@ -18,6 +18,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -41,6 +46,7 @@ import app.setlist.ui.workout.DoneWidth
 import app.setlist.ui.workout.SetNumberWidth
 import app.setlist.ui.workout.headerLines
 import app.setlist.ui.workout.rememberCellStyle
+import kotlinx.coroutines.launch
 
 /** What a workout started from this routine will be pre-filled with, read-only, with Edit and Start pinned below. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -53,50 +59,78 @@ internal fun RoutineSheet(
     onEdit: () -> Unit,
     onStart: () -> Unit,
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var leaving by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         modifier = Modifier.testTag(TestTags.ROUTINE_SHEET),
     ) {
+        RoutineSheetContent(
+            routine = routine,
+            units = units,
+            workoutActive = workoutActive,
+            onEdit = {
+                // Slide the sheet away first, then navigate, so it never lingers over the editor.
+                // Home keeps its sheet id, so the sheet is back when Home returns.
+                if (!leaving) {
+                    leaving = true
+                    scope.launch { sheetState.hide() }.invokeOnCompletion { onEdit() }
+                }
+            },
+            onStart = onStart,
+        )
+    }
+}
+
+/** The sheet's body: title, the scrolling sets, and the pinned Edit and Start row. */
+@Composable
+internal fun RoutineSheetContent(
+    routine: Routine,
+    units: UnitPrefs,
+    workoutActive: Boolean,
+    onEdit: () -> Unit,
+    onStart: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(routine.name, style = MaterialTheme.typography.titleLarge)
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(routine.name, style = MaterialTheme.typography.titleLarge)
-            Column(
-                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                if (routine.exercises.isEmpty()) {
-                    Text(
-                        "No exercises yet. Edit the routine to add some.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.testTag(TestTags.ROUTINE_SHEET_EMPTY),
-                    )
-                }
-                routine.exercises.forEachIndexed { index, exercise ->
-                    ExerciseBlock(index, exercise, units)
-                }
-            }
-            if (workoutActive) {
+            if (routine.exercises.isEmpty()) {
                 Text(
-                    "Finish or discard your current workout to start a routine.",
+                    "No exercises yet. Edit the routine to add some.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag(TestTags.ROUTINE_START_NOTE),
+                    modifier = Modifier.testTag(TestTags.ROUTINE_SHEET_EMPTY),
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalButton(
-                    onClick = onEdit,
-                    modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag(TestTags.ROUTINE_EDIT),
-                ) { Text("Edit", style = MaterialTheme.typography.titleMedium) }
-                Button(
-                    onClick = onStart,
-                    enabled = !workoutActive,
-                    modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag(TestTags.ROUTINE_START),
-                ) { Text("Start", style = MaterialTheme.typography.titleMedium) }
+            routine.exercises.forEachIndexed { index, exercise ->
+                ExerciseBlock(index, exercise, units)
             }
+        }
+        if (workoutActive) {
+            Text(
+                "Finish or discard your current workout to start a routine.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(TestTags.ROUTINE_START_NOTE),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(
+                onClick = onEdit,
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag(TestTags.ROUTINE_EDIT),
+            ) { Text("Edit", style = MaterialTheme.typography.titleMedium) }
+            Button(
+                onClick = onStart,
+                enabled = !workoutActive,
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag(TestTags.ROUTINE_START),
+            ) { Text("Start", style = MaterialTheme.typography.titleMedium) }
         }
     }
 }
@@ -171,16 +205,16 @@ private fun SetLine(
             modifier = Modifier.width(SetNumberWidth),
         )
         columns.forEach { field ->
-            val value = set.values[field]
+            val text = planned(field, set, units)
             val textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = valueSize)
             Text(
-                if (value == null) EMPTY_VALUE else FieldCodec.format(field, value, units),
-                style = if (value != null && AutoCalc.isAuto(set.autoMask, field)) {
+                text ?: EMPTY_VALUE,
+                style = if (text != null && AutoCalc.isAuto(set.autoMask, field)) {
                     textStyle.copy(fontStyle = FontStyle.Italic)
                 } else {
                     textStyle
                 },
-                color = if (value == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                color = if (text == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 softWrap = false,
@@ -195,10 +229,14 @@ private const val EMPTY_VALUE = "–"
 /** "Set 1: Weight 60 kg, Reps 8", or "Set 2: nothing planned". */
 internal fun setDescription(setIndex: Int, columns: List<FieldType>, set: RoutineSet, units: UnitPrefs): String {
     val parts = columns.mapNotNull { field ->
-        val value = set.values[field] ?: return@mapNotNull null
+        val text = planned(field, set, units) ?: return@mapNotNull null
         val unit = headerLines(field, units).getOrNull(1)?.let { " $it" }.orEmpty()
         val calculated = if (AutoCalc.isAuto(set.autoMask, field)) " (calculated)" else ""
-        "${field.label} ${FieldCodec.format(field, value, units)}$unit$calculated"
+        "${field.label} $text$unit$calculated"
     }
     return "Set ${setIndex + 1}: " + if (parts.isEmpty()) "nothing planned" else parts.joinToString(", ")
 }
+
+/** The formatted planned value of [field], or null when there is none (or it has no display form). */
+private fun planned(field: FieldType, set: RoutineSet, units: UnitPrefs): String? =
+    set.values[field]?.let { FieldCodec.format(field, it, units) }?.ifEmpty { null }

@@ -1,7 +1,13 @@
 package app.setlist.ui
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.unit.dp
+import app.setlist.ui.home.RoutineSheetContent
+import app.setlist.ui.workout.headerLines
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -18,8 +24,13 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.font.FontStyle
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.platform.app.InstrumentationRegistry
+import android.os.ParcelFileDescriptor
+import org.junit.After
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -38,7 +49,6 @@ import app.setlist.data.model.RoutineEntry
 import app.setlist.data.model.RoutineExercise
 import app.setlist.data.model.RoutineSet
 import app.setlist.ui.common.TestTags
-import app.setlist.ui.home.RoutineSheet
 import app.setlist.ui.theme.SetlistTheme
 import app.setlist.waitForTag
 import app.setlist.waitUntilGone
@@ -124,6 +134,13 @@ class RoutineSheetTest {
         }
     }
 
+    private fun layoutOf(node: SemanticsNode): TextLayoutResult {
+        val results = mutableListOf<TextLayoutResult>()
+        val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
+        assertTrue("no text layout on ${node.config}", action != null && action(results))
+        return results.first()
+    }
+
     private fun unmergedTexts(tag: String): List<String> {
         val node = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
         return node.children.map { c ->
@@ -156,10 +173,19 @@ class RoutineSheetTest {
             openSheet("Cardio")
             assertEquals(
                 "Set 1: Distance 1.00 km, Duration 5:00, Speed 12.0 km/h (calculated)",
-                description(0, 0).replace("Time", "Duration"),
+                description(0, 0),
             )
             val texts = unmergedTexts(TestTags.routineSheetSet(0, 0))
             assertTrue(texts.toString(), "12.0" in texts)
+            // The calculated speed is italic; the typed distance is not.
+            val cells = compose.onNodeWithTag(TestTags.routineSheetSet(0, 0), useUnmergedTree = true)
+                .fetchSemanticsNode().children
+            val styles = cells.associate { c ->
+                c.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty() to
+                    layoutOf(c).layoutInput.style.fontStyle
+            }
+            assertEquals(FontStyle.Italic, styles["12.0"])
+            assertTrue(styles.toString(), styles.containsKey("1.00") && styles["1.00"] != FontStyle.Italic)
         }
     }
 
@@ -182,6 +208,8 @@ class RoutineSheetTest {
             openSheet("Push")
             compose.onNodeWithTag(TestTags.ROUTINE_EDIT).performClick()
             compose.waitForTag(TestTags.EDITOR_SCREEN)
+            // The sheet does not linger over the editor.
+            compose.waitUntilGone(hasTestTag(TestTags.ROUTINE_SHEET))
             compose.onNodeWithTag(TestTags.EDITOR_NAME).performTextReplacement("Pull")
             compose.onNodeWithTag(TestTags.EDITOR_SAVE).performClick()
             compose.waitUntilGone(hasTestTag(TestTags.EDITOR_SCREEN))
@@ -221,6 +249,7 @@ class RoutineSheetTest {
             openSheet("Push")
             compose.onNodeWithTag(TestTags.ROUTINE_EDIT).performClick()
             compose.waitForTag(TestTags.EDITOR_SCREEN)
+            compose.waitUntilGone(hasTestTag(TestTags.ROUTINE_SHEET))
             compose.onNodeWithTag(TestTags.EDITOR_CANCEL).performClick()
             compose.waitUntilGone(hasTestTag(TestTags.EDITOR_SCREEN))
             compose.waitForTag(TestTags.ROUTINE_SHEET)
@@ -260,14 +289,62 @@ class RoutineSheetTest {
         }
     }
 
+    private companion object {
+        const val THREE_BUTTON_OVERLAY = "com.android.internal.systemui.navbar.threebutton"
+        const val GESTURAL_OVERLAY = "com.android.internal.systemui.navbar.gestural"
+    }
+
+    private var threeButtonEnabled = false
+
+    @After
+    fun restoreNavigation() {
+        if (threeButtonEnabled) shell("cmd overlay enable $GESTURAL_OVERLAY")
+    }
+
+    private fun shellOutput(command: String): String {
+        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
+    }
+
+    private fun shell(command: String) {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).close()
+    }
+
+    /** Switches this emulator to three-button navigation when the image has the overlay; false if not. */
+    private fun useThreeButtonNavigation(): Boolean {
+        if (THREE_BUTTON_OVERLAY !in shellOutput("cmd overlay list")) return false
+        shell("cmd overlay enable $THREE_BUTTON_OVERLAY")
+        threeButtonEnabled = true
+        return true
+    }
+
     @Test
     fun aLongRoutineScrollsAndEditAndStartStayReachable() {
+        val threeButton = useThreeButtonNavigation()
         val entries = listOf("Bench Press", "Squat", "Deadlift", "Overhead Press", "Barbell Row", "Pull-up").map {
             RoutineEntry(exerciseId(it), List(20) { i -> RoutineSet(values = SetValues(weightKg = 20.0 + i, reps = 5)) })
         }
         seed("Big", *entries.toTypedArray())
-        launch {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitForTag(TestTags.START_WORKOUT)
             openSheet("Big")
+            var inset = 0
+            var windowHeight = 0
+            fun measure() = scenario.onActivity {
+                inset = ViewCompat.getRootWindowInsets(it.window.decorView)
+                    ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+                windowHeight = it.window.decorView.height
+            }
+            if (threeButton) compose.waitUntil(15_000) { measure(); inset > 0 }
+            measure()
+            if (threeButton) assertTrue("navigation bar inset must be > 0", inset > 0)
+            fun aboveNavigationBar() {
+                for (tag in listOf(TestTags.ROUTINE_EDIT, TestTags.ROUTINE_START)) {
+                    val b = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
+                    assertTrue("$tag bottom ${b.bottom} must be above ${windowHeight - inset}", b.bottom <= windowHeight - inset + 0.5f)
+                }
+            }
+            aboveNavigationBar()
             compose.onNodeWithTag(TestTags.ROUTINE_EDIT).assertIsDisplayed()
             compose.onNodeWithTag(TestTags.ROUTINE_START).assertIsDisplayed()
             // The last exercise is far below the fold: it is reachable by scrolling inside the sheet.
@@ -275,49 +352,45 @@ class RoutineSheetTest {
             compose.onNodeWithTag(TestTags.routineSheetSet(5, 19)).assertIsDisplayed()
             compose.onNodeWithTag(TestTags.ROUTINE_EDIT).assertIsDisplayed()
             compose.onNodeWithTag(TestTags.ROUTINE_START).assertIsDisplayed()
+            aboveNavigationBar()
             compose.onNodeWithTag(TestTags.ROUTINE_START).performClick()
             compose.waitForTag(TestTags.WORKOUT_SCREEN)
         }
     }
 }
 
-/** Layout checks of the sheet at 130% font scale, five columns, without the activity. */
+/**
+ * The sheet's body at 130% font scale with five wide columns, in a phone-wide frame. The body is
+ * rendered inline: a ModalBottomSheet draws in its own window, which ignores the caller's density.
+ */
 @RunWith(AndroidJUnit4::class)
 class RoutineSheetFontScaleTest {
     @get:Rule
     val compose = createComposeRule()
 
     private val columns = listOf(
+        FieldType.WEIGHT,
         FieldType.DISTANCE,
         FieldType.DURATION,
-        FieldType.SPEED,
+        FieldType.PACE,
         FieldType.INCLINE,
-        FieldType.RPE,
+    )
+    private val longName = "Single-Leg Romanian Deadlift With Kettlebell"
+
+    private val wide = SetValues(
+        weightKg = 100.25,
+        distanceM = 12_340.0,
+        durationS = 5_025.0,
+        speedMps = 1000.0 / 754.0, // pace 12:34 /km
+        inclinePct = 12.5,
     )
 
     private val routine = Routine(
         1,
         "Hill intervals",
         listOf(
-            RoutineExercise(
-                exerciseId = 1,
-                name = "Treadmill run",
-                category = Category.CARDIO,
-                columns = columns,
-                sets = listOf(
-                    RoutineSet(
-                        1,
-                        SetValues(
-                            distanceM = 12_340.0,
-                            durationS = 5_025.0,
-                            speedMps = 10.5 / 3.6,
-                            inclinePct = 12.5,
-                            rpe = 9.5,
-                        ),
-                    ),
-                    RoutineSet(2),
-                ),
-            ),
+            RoutineExercise(1, longName, Category.CARDIO, columns, listOf(RoutineSet(1, wide), RoutineSet(2))),
+            RoutineExercise(2, "Treadmill run", Category.CARDIO, columns, listOf(RoutineSet(3, wide))),
         ),
     )
 
@@ -331,18 +404,21 @@ class RoutineSheetFontScaleTest {
         return results.first()
     }
 
+    private fun textOf(node: SemanticsNode) =
+        node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
+
     @Test
-    fun fiveColumnsAtLargeFontScaleAreNotClippedOrOverlapping() {
+    fun fiveWideColumnsAtLargeFontScaleAreNotClippedOrOverlapping() {
+        val units = UnitPrefs.METRIC
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 1.3f)) {
                 SetlistTheme {
-                    Box(Modifier.fillMaxSize()) {
-                        RoutineSheet(
+                    Box(Modifier.width(411.dp).fillMaxHeight().testTag("frame")) {
+                        RoutineSheetContent(
                             routine = routine,
-                            units = UnitPrefs.METRIC,
+                            units = units,
                             workoutActive = true,
-                            onDismiss = {},
                             onEdit = {},
                             onStart = {},
                         )
@@ -351,29 +427,45 @@ class RoutineSheetFontScaleTest {
             }
         }
         compose.waitForIdle()
-        val density = node(TestTags.ROUTINE_SHEET).layoutInfo.density.density
+        val frame = node("frame").boundsInRoot
+        val density = node("frame").layoutInfo.density.density
+        fun within(r: Rect, what: String) = assertTrue(
+            "$what $r outside frame $frame",
+            r.left >= frame.left - 0.5f && r.right <= frame.right + 0.5f &&
+                r.top >= frame.top - 0.5f && r.bottom <= frame.bottom + 0.5f,
+        )
+
+        // Buttons: 48 dp, side by side, inside the frame, below the note.
         val min = 48 * density - 0.5f
-        for (tag in listOf(TestTags.ROUTINE_EDIT, TestTags.ROUTINE_START)) {
-            val b = node(tag).boundsInRoot
-            assertTrue("$tag under 48 dp high: ${b.height / density}", b.height >= min)
-            assertTrue("$tag under 48 dp wide", b.width >= min)
-        }
         val edit = node(TestTags.ROUTINE_EDIT).boundsInRoot
         val start = node(TestTags.ROUTINE_START).boundsInRoot
+        for ((name, b) in listOf("Edit" to edit, "Start" to start)) {
+            assertTrue("$name under 48 dp high: ${b.height / density}", b.height >= min)
+            assertTrue("$name under 48 dp wide", b.width >= min)
+            within(b, name)
+        }
         assertTrue("Edit overlaps Start", edit.right <= start.left)
         val note = node(TestTags.ROUTINE_START_NOTE).boundsInRoot
+        within(note, "note")
         assertTrue("note overlaps the buttons", note.bottom <= edit.top + 0.5f)
 
+        // Set rows: one line per cell, the density really is 1.3, nothing overlaps or leaves its cell.
+        val expected = listOf(
+            listOf("1", "100.25", "12.34", "1:23:45", "12:34", "12.5"),
+            listOf("2", "\u2013", "\u2013", "\u2013", "\u2013", "\u2013"),
+        )
         for (setIndex in 0..1) {
             val row = node(TestTags.routineSheetSet(0, setIndex), unmerged = true)
             val rowBounds = row.boundsInRoot
-            var previous: Rect? = null
-            // The set number, then one cell per column.
+            within(rowBounds, "row")
             assertEquals(columns.size + 1, row.children.size)
-            row.children.forEach { child ->
+            var previous: Rect? = null
+            row.children.forEachIndexed { i, child ->
                 val b = child.boundsInRoot
                 val layout = layoutOf(child)
+                assertEquals("font scale", 1.3f, layout.layoutInput.density.fontScale, 0.01f)
                 val text = layout.layoutInput.text.text
+                assertEquals(expected[setIndex][i], text)
                 val width = layout.getLineRight(0) - layout.getLineLeft(0)
                 assertEquals("'$text' wraps", 1, layout.lineCount)
                 assertTrue("'$text' wider than its cell: $width vs ${b.width}", width + density <= b.width)
@@ -382,19 +474,36 @@ class RoutineSheetFontScaleTest {
                 previous = b
             }
         }
-        // Headers: every header text is on one line and inside its own cell; cells do not overlap.
-        val labels = columns.map { it.label }.toSet()
-        val cells = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
-            .fetchSemanticsNodes()
-            .filter { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } in labels }
-        assertEquals(columns.size, cells.size)
-        val parents = cells.map { it.parent!!.boundsInRoot }
-        cells.forEachIndexed { i, n ->
+
+        // Headers: names and units each on one line, inside their cell, cells in a row without overlap.
+        val headerTexts = columns.flatMap { headerLines(it, units) }.toSet()
+        val headerNodes = compose.onAllNodes(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes().filter { n ->
+            textOf(n) in headerTexts && n.parent?.config?.getOrNull(SemanticsProperties.Text) == null &&
+                n.parent?.children?.size == 2
+        }
+        // First exercise's header: 5 names plus 4 units (Duration has none).
+        val firstHeaders = headerNodes.take(9)
+        assertEquals(9, firstHeaders.size)
+        assertTrue("units missing: ${firstHeaders.map { textOf(it) }}", firstHeaders.map { textOf(it) }.containsAll(listOf("kg", "km", "min/km", "%")))
+        firstHeaders.forEach { n ->
             val layout = layoutOf(n)
             val width = layout.getLineRight(0) - layout.getLineLeft(0)
-            assertEquals(1, layout.lineCount)
-            assertTrue("header ${layout.layoutInput.text.text} wider than its cell", width + density <= parents[i].width)
-            if (i > 0) assertTrue("header cells overlap", parents[i - 1].right <= parents[i].left + 0.5f)
+            val cell = n.parent!!.boundsInRoot
+            assertEquals("header '${textOf(n)}' wraps", 1, layout.lineCount)
+            assertTrue("header '${textOf(n)}' clipped: $width vs ${cell.width}", width + density <= cell.width)
+            within(n.boundsInRoot, "header '${textOf(n)}'")
         }
+        val cells = firstHeaders.map { it.parent!!.boundsInRoot }.distinct().sortedBy { it.left }
+        for (i in 1 until cells.size) assertTrue("header cells overlap", cells[i - 1].right <= cells[i].left + 0.5f)
+
+        // A long exercise name takes at most two lines and pushes nothing out of the frame.
+        val name = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
+            .fetchSemanticsNodes().first { textOf(it) == longName }
+        assertTrue("name takes ${layoutOf(name).lineCount} lines", layoutOf(name).lineCount <= 2)
+        within(name.boundsInRoot, "exercise name")
+        assertTrue("name overlaps the header", name.boundsInRoot.bottom <= firstHeaders.minOf { it.boundsInRoot.top } + 0.5f)
     }
 }
