@@ -1,6 +1,23 @@
-DONE. Version 1.1 (milestone M7, planned values in routines) is finished on top of the released version 1.0. Every milestone checklist item in `docs/PRD.md` (M0 to M7) that an agent can do is merged to `main` through the merge gate, and the full test suite passes on `main` (2026-11-29: unit tests, lint, the no-INTERNET check and 492 emulator tests, 0 failures; run on 18d1047, the last commit that changes code, and again on the head of `main` after the documentation commits that follow it). The signed app file is `~/setlist-release/Setlist-1.1.157.apk`; it installs over the 1.0 that is on the phone and keeps everything.
+IN PROGRESS: milestone M8 (Edit columns in the routine editor, to be released as version 1.2). Version 1.1 is finished and released as `~/setlist-release/Setlist-1.1.157.apk`; everything below the M8 section describes it and still holds.
 
 # Status
+
+## Version 1.2 (M8): Edit columns in the routine editor
+
+From the user's second feedback (2026-11-29): he wants to choose an exercise's columns while planning a routine, not only during a workout. PRD sections 4.5 and 4.10 describe it; the checklist is PRD section 6, M8.
+
+| Issue | Module | What | State |
+| --- | --- | --- | --- |
+| SAN-199 | `ui` | Routine editor: Edit columns on each exercise card | In progress (worker) |
+| SAN-200 | `app` (lead) | Version 1.2: checks, docs, signed release | Todo, blocked by SAN-199 |
+
+Choices made so far (to be logged in decision 0018 with the merge):
+
+- Edit columns is a button on each card, beside Add set.
+- The columns dialog's Save applies at once to the exercise everywhere, as in a workout; it does not wait for the routine's Save, and the dialog says so.
+- A value typed and then hidden by removing its column is saved with the routine and comes back with the column.
+
+The 1.1 report as written when it was finished: Version 1.1 (milestone M7, planned values in routines) is finished on top of the released version 1.0. Every milestone checklist item in `docs/PRD.md` (M0 to M7) that an agent can do is merged to `main` through the merge gate, and the full test suite passes on `main` (2026-11-29: unit tests, lint, the no-INTERNET check and 492 emulator tests, 0 failures; run on 18d1047, the last commit that changes code, and again on the head of `main` after the documentation commits that follow it). The signed app file is `~/setlist-release/Setlist-1.1.157.apk`; it installs over the 1.0 that is on the phone and keeps everything.
 
 ## Version 1.1 (M7): planned values in routines
 
