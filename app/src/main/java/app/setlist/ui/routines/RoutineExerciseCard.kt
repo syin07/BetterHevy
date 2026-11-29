@@ -3,6 +3,8 @@ package app.setlist.ui.routines
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -50,6 +52,7 @@ import app.setlist.ui.workout.rememberCellStyle
  * once and returns the edit count, [version] is the count the draft includes, and
  * [editSeqNow] reads the newest count.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RoutineExerciseCard(
     index: Int,
@@ -63,6 +66,7 @@ internal fun RoutineExerciseCard(
     onRemoveSet: (setKey: Long) -> Unit,
     onMove: (Int) -> Unit,
     onRemove: () -> Unit,
+    onEditColumns: () -> Unit,
     modifier: Modifier = Modifier,
     /** False while the routine is being saved: nothing typed then would be stored. */
     enabled: Boolean = true,
@@ -169,13 +173,25 @@ internal fun RoutineExerciseCard(
                             }
                         }
                     }
-                    TextButton(
-                        onClick = onAddSet,
-                        enabled = enabled && exercise.sets.size < MAX_SETS,
-                        modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.editorAddSet(index)),
+                    // Wraps rather than shrinking the text when both do not fit a row (large fonts).
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.Center,
                     ) {
-                        Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("Add set", modifier = Modifier.padding(start = 6.dp))
+                        TextButton(
+                            onClick = onAddSet,
+                            enabled = enabled && exercise.sets.size < MAX_SETS,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.editorAddSet(index)),
+                        ) {
+                            Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("Add set", modifier = Modifier.padding(start = 6.dp))
+                        }
+                        TextButton(
+                            onClick = onEditColumns,
+                            enabled = enabled,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.editorEditColumns(index)),
+                        ) { Text("Edit columns") }
                     }
                 }
             }

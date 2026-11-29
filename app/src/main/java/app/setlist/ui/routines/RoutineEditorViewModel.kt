@@ -155,7 +155,29 @@ class RoutineEditorViewModel(
      * covers a draft restored after process death.
      */
     fun dropMissingExercises() {
-        viewModelScope.launch {
+        viewModelScope.launch { followStoredExercises() }
+    }
+
+    /**
+     * Stores [columns] as the columns of the exercise on the card with [exerciseKey], for that
+     * exercise everywhere and at once (PRD 4.10), through the write queue. When the write is
+     * done, every card of the exercise follows (see [dropMissingExercises]) on the draft as it
+     * is by then, so nothing typed meanwhile is lost. It is not an unsaved change of the routine.
+     * Nothing happens if the card is gone, the editor is not ready, the routine is being saved
+     * or the columns are the same.
+     */
+    fun setColumns(exerciseKey: Long, columns: List<FieldType>) {
+        if (_state.value !is EditorState.Ready || saving) return
+        val exercise = draft.exercises.firstOrNull { it.key == exerciseKey } ?: return
+        if (exercise.columns == columns) return
+        writes.post(
+            write = { exercises.setColumns(exercise.exerciseId, columns) },
+            then = { viewModelScope.launch { followStoredExercises() } },
+        )
+    }
+
+    private suspend fun followStoredExercises() {
+        run {
             val ids = draft.exercises.map { it.exerciseId }.distinct()
             val found = ids.associateWith { exercises.get(it) }
             val missing = found.filterValues { it == null }.keys
@@ -199,12 +221,13 @@ class RoutineEditorViewModel(
                     }
                 },
             )
-            if (_state.value !is EditorState.Ready) return@launch
+            if (_state.value !is EditorState.Ready) return
             val refreshed = refresh(draft, drop = true)
-            if (refreshed == draft) return@launch
+            val refreshedOriginal = refresh(original, drop = false)
+            if (refreshed == draft && refreshedOriginal == original) return
             // A column change made elsewhere is not an edit of the user's: it is no reason
             // to ask on leaving. A dropped exercise is.
-            original = refresh(original, drop = false)
+            original = refreshedOriginal
             draft = refreshed
             persistOriginal()
             persist()

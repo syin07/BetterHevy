@@ -122,6 +122,7 @@ object TestTags {
     fun editorSetField(exerciseIndex: Int, setIndex: Int, field: String) =
         "routine_editor_set_field_${exerciseIndex}_${setIndex}_$field"
     fun editorColumnHeader(exerciseIndex: Int, field: String) = "routine_editor_header_${exerciseIndex}_$field"
+    fun editorEditColumns(exerciseIndex: Int) = "routine_editor_edit_columns_$exerciseIndex"
     fun editorAddSet(exerciseIndex: Int) = "routine_editor_add_set_$exerciseIndex"
     fun editorRemoveSet(exerciseIndex: Int, setIndex: Int) = "routine_editor_remove_set_${exerciseIndex}_$setIndex"
 
