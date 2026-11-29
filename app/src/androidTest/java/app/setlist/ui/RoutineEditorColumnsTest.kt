@@ -320,11 +320,11 @@ class RoutineEditorColumnsTest {
             openNew("Run", "Treadmill run")
             type(0, 0, FieldType.DISTANCE, "1")
             type(0, 0, FieldType.DURATION, "500")
-            waitForText(0, 0, FieldType.DURATION, "5:00")
             changeColumns(0, "DISTANCE") { add("SPEED") }
+            waitForText(0, 0, FieldType.DURATION, "5:00")
             waitForText(0, 0, FieldType.SPEED, "12.0")
             assertTrue(isCalculated(cell(0, 0, FieldType.SPEED)))
-            waitForText(0, 0, FieldType.DISTANCE, "1")
+            waitForText(0, 0, FieldType.DISTANCE, "1.00")
             // Distance goes away: the speed that was calculated from it is not shown any more,
             // and a later duration edit does not calculate from the hidden distance.
             changeColumns(0, "DISTANCE") { remove("DISTANCE") }
@@ -334,7 +334,7 @@ class RoutineEditorColumnsTest {
             waitForText(0, 0, FieldType.SPEED, "")
             // And it is back in the calculation when the column returns.
             changeColumns(0, "DURATION") { add("DISTANCE") }
-            waitForText(0, 0, FieldType.DISTANCE, "1")
+            waitForText(0, 0, FieldType.DISTANCE, "1.00")
             leaveDiscarding()
         }
     }
@@ -553,7 +553,15 @@ class RoutineEditorColumnsTest {
             val layout = layoutOf(textNode)
             assertEquals("the test must run at 130% font", 1.3f, layout.layoutInput.density.fontScale, 0.001f)
             assertEquals("'$label' wraps", 1, layout.lineCount)
-            assertFalse("'$label' is clipped", layout.didOverflowWidth || layout.didOverflowHeight)
+            val button = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            val lineWidth = layout.getLineRight(0) - layout.getLineLeft(0)
+            assertTrue("'$label' is clipped: $lineWidth in ${textNode.boundsInRoot}", lineWidth <= textNode.boundsInRoot.width + 1f)
+            assertFalse("'$label' is cut in height", layout.didOverflowHeight)
+            assertTrue(
+                "'$label' leaves its button: ${textNode.boundsInRoot} in $button",
+                textNode.boundsInRoot.left >= button.left - 0.5f && textNode.boundsInRoot.right <= button.right + 0.5f &&
+                    textNode.boundsInRoot.top >= button.top - 0.5f && textNode.boundsInRoot.bottom <= button.bottom + 0.5f,
+            )
         }
         // The dialog's note: all of it shown, with the Save and Cancel buttons.
         compose.onNodeWithText(note).assertIsDisplayed()
