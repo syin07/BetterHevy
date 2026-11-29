@@ -51,7 +51,7 @@ class WorkoutRepository(
     private suspend fun loadWorkout(workoutId: Long): WorkoutDetail? {
         val snap = dao.loadWorkoutSnapshot(workoutId) ?: return null
         if (snap.workout.workout.finishedAt != null) return snap.workout.toModel()
-        return snap.workout.toModel(snap.previousSets.mapValues { (_, sets) -> sets.map { it.values() } })
+        return snap.workout.toModel(snap.previousSets)
     }
 
     /**
@@ -173,19 +173,19 @@ class WorkoutRepository(
         val columns = dao.getColumns(card.exerciseId).map { it.field }
         val ordinal = dao.getSetsOfCard(card.id).indexOfFirst { it.id == setId }
         val placeholder = if (active) {
-            dao.getPreviousSets(card.exerciseId, card.workoutId).getOrNull(ordinal)
+            set.placeholderResult(dao.getPreviousSets(card.exerciseId, card.workoutId).getOrNull(ordinal), columns)
         } else {
             null
         }
         var filled = set
         var mask = set.autoMask
-        // Fields the previous row had calculated: derived below rather than copied.
+        // Fields the placeholder has calculated: derived below rather than copied.
         val derivedThere = mutableListOf<FieldType>()
         for (field in columns) {
             if (filled.values()[field] == null) {
                 val calculatedThere = placeholder != null && AutoCalc.isAuto(placeholder.autoMask, field)
                 if (calculatedThere) derivedThere += field
-                val fill = if (calculatedThere) null else placeholder?.values()?.get(field)
+                val fill = if (calculatedThere) null else placeholder?.values?.get(field)
                 filled = filled.withField(field, fill)
                 // A value filled from the placeholder counts as typed.
                 if (fill != null && field in AUTO_FIELDS) mask = mask and autoBit(field).inv()
@@ -197,7 +197,7 @@ class WorkoutRepository(
         // since), the greyed value he saw is still what a tick fills in (PRD 4.3).
         for (field in derivedThere) {
             if (result.values()[field] == null) {
-                result = result.withField(field, placeholder?.values()?.get(field))
+                result = result.withField(field, placeholder?.values?.get(field))
             }
         }
         if (columns.all { result.values()[it] == null }) return@withTransaction false
@@ -296,10 +296,39 @@ class WorkoutRepository(
      */
     suspend fun startFromRoutine(routineId: Long): Long? = db.withTransaction {
         dao.getActive()?.let { return@withTransaction it.id }
-        val routine = db.routineDao().getWithExercises(routineId)?.toModel()
-            ?: return@withTransaction null
-        val id = startWorkout(routine.name, routineId)
-        routine.exercises.forEach { addExercise(id, it.exerciseId, it.setCount) }
+        val stored = db.routineDao().getWithExercises(routineId) ?: return@withTransaction null
+        val id = startWorkout(stored.routine.name, routineId)
+        // Each row keeps a copy of everything its routine set stores (the plan); it is
+        // restricted to the exercise's columns only when read (PRD 4.10).
+        stored.exercises.sortedWith(compareBy({ it.entry.position }, { it.entry.id })).forEach { ex ->
+            val cardId = dao.insertWorkoutExercise(
+                WorkoutExerciseEntity(
+                    workoutId = id,
+                    exerciseId = ex.entry.exerciseId,
+                    position = dao.nextExercisePosition(id),
+                ),
+            )
+            val rows = ex.sets.sortedWith(compareBy({ it.position }, { it.id })).take(20)
+            if (rows.isEmpty()) {
+                dao.insertSet(SetEntity(workoutExerciseId = cardId, position = 0))
+            }
+            rows.forEachIndexed { index, r ->
+                dao.insertSet(
+                    SetEntity(
+                        workoutExerciseId = cardId,
+                        position = index,
+                        planWeightKg = r.weightKg,
+                        planReps = r.reps,
+                        planDistanceM = r.distanceM,
+                        planDurationS = r.durationS,
+                        planSpeedMps = r.speedMps,
+                        planInclinePct = r.inclinePct,
+                        planRpe = r.rpe,
+                        planAutoMask = r.autoMask,
+                    ),
+                )
+            }
+        }
         id
     }
 

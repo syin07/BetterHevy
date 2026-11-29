@@ -23,7 +23,11 @@ data class WorkoutSet(
     val values: SetValues,
     val autoMask: Int,
     val prType: String?,
-    /** Same-numbered set of the last finished workout with this exercise; active workouts only. */
+    /**
+     * What the row shows greyed and a tick fills in; active workouts only. Per field, the
+     * routine's planned value if there is one, else the same-numbered set of the last
+     * finished workout with this exercise (distance, duration and speed go together).
+     */
     val placeholder: SetValues? = null,
 )
 
