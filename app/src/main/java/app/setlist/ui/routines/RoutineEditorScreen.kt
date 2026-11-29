@@ -2,20 +2,15 @@ package app.setlist.ui.routines
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,13 +30,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -84,6 +76,10 @@ fun RoutineEditorScreen(
         },
     )
     val state by vm.state.collectAsStateWithLifecycle()
+    val focusManager = LocalFocusManager.current
+    val unitsFlow = remember { container.settings.unitPrefs }
+    val unitsState by unitsFlow.collectAsStateWithLifecycle(initialValue = null)
+    val units = unitsState
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.dropMissingExercises() }
@@ -118,7 +114,11 @@ fun RoutineEditorScreen(
                 },
                 actions = {
                     TextButton(
-                        onClick = { vm.save(onDone) },
+                        onClick = {
+                            // Resolves an unfinished entry in a focused cell before the draft is saved.
+                            focusManager.clearFocus()
+                            vm.save(onDone)
+                        },
                         enabled = ready != null && !ready.saving && ready.draft.name.isNotBlank(),
                         modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.EDITOR_SAVE),
                     ) { Text("Save") }
@@ -131,8 +131,9 @@ fun RoutineEditorScreen(
         // Typed text is held here and mirrored to the view model, so the cursor never jumps.
         var nameText by remember { mutableStateOf(draft.name) }
         LazyColumn(
-            modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.padding(padding).fillMaxSize().imePadding(),
+            // Cards keep the workout screen's 8 dp side padding (five columns at 130% font need it).
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "name") {
@@ -144,7 +145,7 @@ fun RoutineEditorScreen(
                     },
                     singleLine = true,
                     label = { Text("Routine name") },
-                    modifier = Modifier.fillMaxWidth().testTag(TestTags.EDITOR_NAME),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag(TestTags.EDITOR_NAME),
                 )
             }
             if (ready.error) {
@@ -157,24 +158,32 @@ fun RoutineEditorScreen(
                         },
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.testTag(TestTags.EDITOR_ERROR),
+                        modifier = Modifier.padding(horizontal = 8.dp).testTag(TestTags.EDITOR_ERROR),
                     )
                 }
             }
-            itemsIndexed(draft.exercises) { index, exercise ->
-                ExerciseRow(
-                    index = index,
-                    count = draft.exercises.size,
-                    exercise = exercise,
-                    onSetCount = { vm.setCount(index, it) },
-                    onMove = { vm.move(index, it) },
-                    onRemove = { vm.remove(index) },
-                )
+            if (units != null) {
+                itemsIndexed(draft.exercises, key = { _, e -> e.key }) { index, exercise ->
+                    RoutineExerciseCard(
+                        index = index,
+                        count = draft.exercises.size,
+                        exercise = exercise,
+                        version = ready.version,
+                        units = units,
+                        onSetField = { setKey, field, value -> vm.setField(exercise.key, setKey, field, value) },
+                        editSeqNow = { vm.editSeq },
+                        onAddSet = { vm.addSet(exercise.key) },
+                        onRemoveSet = { vm.removeSet(exercise.key, it) },
+                        onMove = { vm.move(exercise.key, it) },
+                        onRemove = { vm.remove(exercise.key) },
+                        enabled = !ready.saving,
+                    )
+                }
             }
             item(key = "add") {
                 OutlinedButton(
                     onClick = onPickExercise,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(TestTags.EDITOR_ADD_EXERCISE),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 48.dp).testTag(TestTags.EDITOR_ADD_EXERCISE),
                 ) {
                     Icon(painterResource(R.drawable.ic_add), contentDescription = null)
                     Text("Add exercise", modifier = Modifier.padding(start = 8.dp))
@@ -204,80 +213,5 @@ fun RoutineEditorScreen(
                 ) { Text("Keep editing") }
             },
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ExerciseRow(
-    index: Int,
-    count: Int,
-    exercise: DraftExercise,
-    onSetCount: (Int) -> Unit,
-    onMove: (Int) -> Unit,
-    onRemove: () -> Unit,
-) {
-    Card(modifier = Modifier.fillMaxWidth().testTag(TestTags.editorRow(index))) {
-        Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp)) {
-            Text(
-                exercise.name,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(end = 12.dp),
-            )
-            FlowRow(
-                verticalArrangement = Arrangement.Center,
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = { onSetCount(exercise.setCount - 1) },
-                    enabled = exercise.setCount > MIN_SETS,
-                    modifier = Modifier.testTag(TestTags.editorMinus(index)),
-                ) {
-                    Text("−", style = MaterialTheme.typography.titleLarge)
-                }
-                Text(
-                    "${exercise.setCount} ${if (exercise.setCount == 1) "set" else "sets"}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .widthIn(min = 64.dp)
-                        .testTag(TestTags.editorSets(index))
-                        .semantics { contentDescription = "${exercise.setCount} sets for ${exercise.name}" },
-                )
-                IconButton(
-                    onClick = { onSetCount(exercise.setCount + 1) },
-                    enabled = exercise.setCount < MAX_SETS,
-                    modifier = Modifier.testTag(TestTags.editorPlus(index)),
-                ) {
-                    Text("+", style = MaterialTheme.typography.titleLarge)
-                }
-                Row {
-                    IconButton(
-                        onClick = { onMove(-1) },
-                        enabled = index > 0,
-                        modifier = Modifier.testTag(TestTags.editorUp(index)),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_expand_more),
-                            contentDescription = "Move ${exercise.name} up",
-                            modifier = Modifier.rotate(180f),
-                        )
-                    }
-                    IconButton(
-                        onClick = { onMove(1) },
-                        enabled = index < count - 1,
-                        modifier = Modifier.testTag(TestTags.editorDown(index)),
-                    ) {
-                        Icon(painterResource(R.drawable.ic_expand_more), contentDescription = "Move ${exercise.name} down")
-                    }
-                    IconButton(onClick = onRemove, modifier = Modifier.testTag(TestTags.editorRemove(index))) {
-                        Icon(painterResource(R.drawable.ic_delete), contentDescription = "Remove ${exercise.name}")
-                    }
-                }
-            }
-        }
     }
 }
