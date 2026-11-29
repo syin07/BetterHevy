@@ -21,7 +21,7 @@ import sys
 import time
 
 from adbui import (
-    ACTIVITY, DUMP, PACKAGE, adb, back, descriptions, field_text, find, nodes, on_screen, pick_exercise,
+    ACTIVITY, DUMP, PACKAGE, adb, back, descriptions, field_text, find, nodes, pick_exercise,
     is_checked, set_field, tap, timer_seconds, type_into,
 )
 
@@ -82,14 +82,22 @@ def main() -> int:
     if abs(after - since_start) > 4:
         failures.append(f"timer shows {after}s but the workout started {since_start:.0f}s ago")
 
-    failures += planned_routine_check()
+    # Say what the first part found before the second part starts: the second part
+    # stops the script if a screen it needs never appears.
+    for failure in failures:
+        print("FAIL:", failure)
+    printed = len(failures)
+    try:
+        failures += planned_routine_check()
+    except SystemExit as stopped:
+        failures.append(str(stopped))
 
     # Leave the emulator clean.
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "pm", "clear", PACKAGE)
 
     if failures:
-        for failure in failures:
+        for failure in failures[printed:]:
             print("FAIL:", failure)
         return 1
     print(f"OK: {len(typed)} typed values, the workout note and the timer ({before}s -> {after}s) survived a force stop; "
@@ -141,6 +149,9 @@ def planned_routine_check():
         typed_now, greyed = set_field(label)
         if typed_now != "" or greyed != value:
             failures.append(f"{label}: planned {value}, after the kill the field holds '{typed_now}' with placeholder '{greyed}'")
+    for label in ("Weight, set 3", "Reps, set 3"):
+        if set_field(label) != ("", ""):
+            failures.append(f"{label}: nothing was planned, after the kill it shows {set_field(label)}")
     if is_checked("Set 1 done"):
         failures.append("set 1 is ticked after the kill although nothing was ticked")
     # One tap logs the planned set.
@@ -154,10 +165,15 @@ def planned_routine_check():
 
     # The routine still holds its plan.
     tap("Close workout view", 1.0)
-    tap("Planned routine", 1.5) if not on_screen("Set 1: Weight 60") else None
+    tap("Planned routine", 1.5)  # the routine's card; the bar of the workout in progress is further down
     after = descriptions("Set ")
-    if len(after) != 3 or "Weight 60" not in after[0] or "Reps 8" not in after[0] or "Weight 62.5" not in after[1] \
-            or after[2] != "Set 3: nothing planned":
+    planned_rows = (
+        len(after) == 3
+        and all(part in after[0] for part in ("Weight 60", "Reps 8"))
+        and all(part in after[1] for part in ("Weight 62.5", "Reps 6"))
+        and after[2] == "Set 3: nothing planned"
+    )
+    if not planned_rows:
         failures.append(f"the routine's planned values after the kill: {after}")
     return failures
 

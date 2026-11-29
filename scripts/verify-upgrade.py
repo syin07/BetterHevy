@@ -32,7 +32,7 @@ import tempfile
 import time
 
 from adbui import (
-    ACTIVITY, PACKAGE, adb, back, descriptions, field_text, find, on_screen, pick_exercise, tap, tap_nth,
+    ACTIVITY, PACKAGE, adb, back, descriptions, find, on_screen, pick_exercise, set_field, tap, tap_nth,
     texts, type_into,
 )
 
@@ -66,15 +66,26 @@ def history_rows():
     return [t for t in texts() if "workout" in t.lower() or "exercise" in t.lower()]
 
 
+def option(name: str):
+    """The value given after the option, or None when the option is not used."""
+    if name not in sys.argv:
+        return None
+    index = sys.argv.index(name) + 1
+    if index >= len(sys.argv):
+        raise SystemExit(f"{name} needs a file\n{__doc__}")
+    return sys.argv[index]
+
+
 def main() -> int:
-    old = RELEASED
-    if "--from" in sys.argv:
-        old = sys.argv[sys.argv.index("--from") + 1]
+    old = option("--from") or RELEASED
+    prebuilt = option("--to")
     if not os.path.isfile(old):
         raise SystemExit(f"FAIL: the released app file {old} is not there (see the top of this script)")
+    if prebuilt is not None and not os.path.isfile(prebuilt):
+        raise SystemExit(f"FAIL: the new app file {prebuilt} is not there")
     work = tempfile.mkdtemp(prefix="setlist-upgrade-")
     try:
-        return check(old, work)
+        return check(old, prebuilt, work)
     finally:
         # Always leave the lead emulator without the release build: a debug build is
         # signed with another key and could not be installed over it.
@@ -130,10 +141,10 @@ def use_the_old_version():
     return typed
 
 
-def check(old: str, work: str) -> int:
+def check(old: str, prebuilt, work: str) -> int:
     new = os.path.join(work, "new.apk")
-    if "--to" in sys.argv:
-        shutil.copy(sys.argv[sys.argv.index("--to") + 1], new)
+    if prebuilt is not None:
+        shutil.copy(prebuilt, new)
         adb("uninstall", PACKAGE, check=False)
         adb("install", new, timeout=180)
         new_code = installed_version()
@@ -173,23 +184,38 @@ def check(old: str, work: str) -> int:
     if version != new_code:
         failures.append(f"version code after the update is {version}, expected {new_code}")
 
-    # History is unchanged.
+    # History is unchanged, and the finished workout still holds what was logged.
     tap("History", 1.5)
     history_after = history_rows()
     if history_after != history_before:
         failures.append(f"History changed across the update: {history_before} -> {history_after}")
+    finished = next((t for t in texts() if "workout" in t.lower() and t != "No workouts yet"), None)
+    if finished is None:
+        failures.append("the finished workout is not in History after the update")
+    else:
+        tap_nth(finished, 0, 2.0)
+        logged = (set_field("Weight, set 1")[0], set_field("Reps, set 1")[0])
+        if logged != ("61.5", "7"):
+            failures.append(f"the finished workout's set shows {logged} after the update, logged 61.5 and 7")
+        if len(descriptions("Weight, set ")) != 1 or not on_screen("Bench Press"):
+            failures.append(f"the finished workout's exercises or sets changed: {texts()}")
+        back(1.5)
     tap("Home", 1.5)
 
     # The workout in progress: typed values and the routine's rows (4 and 2).
     if on_screen("Resume workout"):
         tap("Resume workout", 1.5)
         for label, value in typed.items():
-            shown = field_text(label)
+            shown = set_field(label)[0]
             if shown != value:
-                failures.append(f"{label}: typed {value}, shows '{shown}' after the update")
-        rows = len(descriptions("Weight, set "))
-        if rows != 6:
-            failures.append(f"the workout in progress has {rows} rows after the update, expected 4 + 2")
+                failures.append(f"{label}: typed {value}, holds '{shown}' after the update")
+        # Bench Press with four rows, then Squat with two, in that order.
+        cards = [t for t in texts() if t in ("Bench Press", "Squat")]
+        rows = descriptions("Weight, set ")
+        want_rows = [f"Weight, set {n}" for n in (1, 2, 3, 4, 1, 2)]
+        if cards != ["Bench Press", "Squat"] or rows != want_rows:
+            failures.append(f"the workout in progress shows {cards} with rows {rows} after the update, "
+                            f"expected Bench Press and Squat with {want_rows}")
         tap("Close workout view", 1.0)
     else:
         failures.append("the workout in progress is gone after the update")
@@ -232,8 +258,8 @@ def check(old: str, work: str) -> int:
             print("FAIL:", failure)
         return 1
     print(f"OK: version code {new_code} installed over the released version {old_code}; both routines with their "
-          "exercises and set counts, the finished workout and the workout in progress with its typed values are intact, "
-          "and the migrated routine accepts planned values")
+          "exercises and set counts, the finished workout with its logged set, and the workout in progress with its "
+          "rows and typed values are intact, and the migrated routine accepts planned values")
     return 0
 
 

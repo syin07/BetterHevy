@@ -24,3 +24,14 @@ Smooth scrolling on a real Pixel is therefore an item for the owner's on-device 
 - Claiming smoothness from the emulator's frame statistics: they are not reproducible there.
 - Thinning the trend lines further: tried and dropped in review, because the data layer already limits them to 20 points; the change did nothing.
 - Macrobenchmark with a baseline profile: needs a physical device or a hardware-accelerated emulator and new dependencies, for an app whose cold start is already a quarter of the limit.
+
+## Measured again for version 1.1 (2026-11-29, milestone M7)
+
+Same method, release build 1.1.154 on the lead emulator, with a backup exported by that build (format version 2, one routine with planned values) blown up to 500 workouts and 20,000 sets by `scripts/make-large-backup.py`:
+
+- Import: 6.4 s.
+- Cold start, fifteen runs with the large history: 0.25 to 0.30 s. Unchanged from 1.0; the new columns and the `routine_sets` table cost nothing measurable.
+- History, a workout's detail, Progress and an exercise graph: shown within one screen read of the tap, the same for 20 and for 500 workouts.
+- Starting a routine with planned values on top of the large history, and ticking a planned set, respond within one screen read.
+- Run the check with nothing else using the Mac. With the emulator test suite running at the same time the same build measured 1.2 to 1.4 s cold start, for 20 and 500 workouts alike: that is the Mac being busy, not the app.
+- Frame times while scrolling are still not conclusive on this emulator.

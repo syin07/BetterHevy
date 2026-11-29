@@ -12,7 +12,7 @@ A personal workout logging app for one Google Pixel phone. It works fully offlin
 
 - Log a workout set by set, with each exercise's own columns (weight, reps, distance, duration, speed, pace, incline, RPE). Last time's values are shown greyed and fill in when you tick a set. Distance, duration and speed work each other out.
 - A rest timer after each ticked set, with a vibration at zero and a notification when the app is in the background.
-- Routines to start from, with the weight, reps, distance, time or speed of every set planned ahead: tap a routine on Home to see its plan, **Edit** to change it, **Start** to begin. In the workout the planned values are shown greyed, ahead of last time's, and one tap on a set's checkbox logs it. Repeat on any past workout.
+- Routines to start from, with every set planned ahead in the exercise's own columns (weight and reps, or distance, time and speed, and so on): tap a routine on Home to see its plan, **Edit** to change it, **Start** to begin. In the workout the planned values are shown greyed, ahead of last time's, and one tap on a set's checkbox logs it. Repeat on any past workout.
 - History by month; every past workout can be opened and corrected.
 - Progress: workouts and time per week, and a graph per exercise.
 - Personal records with a badge and a bit of confetti, a weekly streak, a summary after each workout, and a reminder at 20:00 on days without one.
