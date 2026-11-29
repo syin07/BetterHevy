@@ -222,4 +222,73 @@ class AutoCalcTest {
         assertEquals(300.0, r.values.durationS!!, 0.0)
         assertEquals(0, r.autoMask)
     }
+
+    // Planned values (PRD 4.10): what the columns show, and keeping the rest.
+
+    private val full = SetValues(
+        weightKg = 60.0, reps = 8, distanceM = 1000.0, durationS = 300.0,
+        speedMps = 1000.0 / 300.0, inclinePct = 1.5, rpe = 7.5,
+    )
+
+    @Test fun restrictToLeavesOutFieldsThatAreNotColumns() {
+        val r = AutoCalc.restrictTo(full, 0, listOf(WEIGHT, REPS))
+        assertEquals(SetValues(weightKg = 60.0, reps = 8), r.values)
+        assertEquals(0, r.autoMask)
+    }
+
+    @Test fun restrictToKeepsEverythingTheColumnsShow() {
+        val r = AutoCalc.restrictTo(full, speedBit, FieldType.entries.filter { it != PACE })
+        assertEquals(full, r.values)
+        assertEquals(speedBit, r.autoMask)
+    }
+
+    @Test fun restrictToTreatsAPaceColumnAsSpeed() {
+        val r = AutoCalc.restrictTo(full, 0, listOf(PACE))
+        assertEquals(SetValues(speedMps = full.speedMps), r.values)
+    }
+
+    @Test fun restrictToCalculatesTheThirdFromTwoPlannedValues() {
+        val r = AutoCalc.restrictTo(SetValues(distanceM = 1000.0, durationS = 300.0), 0, all)
+        assertEquals(12.0, r.values.speedMps!! * 3.6, 1e-9)
+        assertEquals(speedBit, r.autoMask)
+    }
+
+    @Test fun restrictToDropsACalculatedValueWhoseInputIsNoLongerShown() {
+        // Speed was calculated from distance and duration; the Duration column is gone.
+        val r = AutoCalc.restrictTo(full.copy(weightKg = null, reps = null, inclinePct = null, rpe = null), speedBit, listOf(DISTANCE, SPEED))
+        assertEquals(SetValues(distanceM = 1000.0), r.values)
+        assertEquals(0, r.autoMask)
+    }
+
+    @Test fun restrictToDoesNotUseAHiddenValueToCalculate() {
+        // Distance and speed are typed, but Speed is not a column: duration is not derived from it.
+        val r = AutoCalc.restrictTo(SetValues(distanceM = 1000.0, speedMps = 4.0), 0, listOf(DISTANCE, DURATION))
+        assertEquals(SetValues(distanceM = 1000.0), r.values)
+        assertEquals(0, r.autoMask)
+    }
+
+    @Test fun withHiddenKeepsWhatTheColumnsDoNotShow() {
+        val cols = listOf(WEIGHT, DISTANCE, DURATION)
+        val kept = AutoCalc.Result(full, speedBit)
+        val edited = AutoCalc.Result(SetValues(weightKg = 70.0, distanceM = 2000.0), 0)
+        val r = AutoCalc.withHidden(edited, kept, cols)
+        assertEquals(
+            SetValues(weightKg = 70.0, reps = 8, distanceM = 2000.0, speedMps = full.speedMps, inclinePct = 1.5, rpe = 7.5),
+            r.values,
+        )
+        assertEquals(speedBit, r.autoMask)
+        // What the columns show is exactly what was edited.
+        assertEquals(edited, AutoCalc.restrictTo(r.values, r.autoMask, cols))
+    }
+
+    @Test fun withHiddenTakesNothingFromShownFields() {
+        val cols = FieldType.entries.filter { it != PACE }
+        val edited = AutoCalc.Result(SetValues(reps = 5), 0)
+        assertEquals(edited, AutoCalc.withHidden(edited, AutoCalc.Result(full, speedBit), cols))
+    }
+
+    @Test fun withHiddenWithNothingKeptIsTheEditedRow() {
+        val edited = AutoCalc.Result(SetValues(distanceM = 1000.0, durationS = 300.0, speedMps = 1000.0 / 300.0), speedBit)
+        assertEquals(edited, AutoCalc.withHidden(edited, AutoCalc.Result(SetValues.EMPTY, 0), all))
+    }
 }

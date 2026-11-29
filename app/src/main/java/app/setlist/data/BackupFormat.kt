@@ -5,10 +5,13 @@ package app.setlist.data
  * format must not change by accident when the database schema does. A test compares
  * this list with the real schema so a schema change forces a decision here.
  *
- * When the schema gains a column or table: bump `BackupRepository.VERSION`, keep reading
- * version 1 files by filling the new columns with their defaults in memory before the
- * checks, and never edit the committed fixture `setlist-backup-v1.json` (it proves old
- * backups still import).
+ * This is format version 2 (database version 2: planned values in routines). An older
+ * file is brought up to it in memory by `BackupUpgrade` before the checks.
+ *
+ * When the schema gains a column or table: bump `BackupRepository.VERSION`, add a step to
+ * `BackupUpgrade` that fills the new columns with their defaults, freeze a sample of the
+ * new version next to the old ones, and never edit a committed sample
+ * (`setlist-backup-v1.json`, `setlist-backup-v2.json`): they prove old backups still import.
  */
 internal object BackupFormat {
     enum class Type { LONG, INT, REAL, TEXT, BOOL }
@@ -54,6 +57,9 @@ internal object BackupFormat {
                 real("weightKg", true), int("reps", true), real("distanceM", true), real("durationS", true),
                 real("speedMps", true), real("inclinePct", true), real("rpe", true), int("autoMask"),
                 text("prType", true),
+                real("planWeightKg", true), int("planReps", true), real("planDistanceM", true),
+                real("planDurationS", true), real("planSpeedMps", true), real("planInclinePct", true),
+                real("planRpe", true), int("planAutoMask"),
             ),
             listOf("id"),
         ),
@@ -64,7 +70,16 @@ internal object BackupFormat {
         ),
         Table(
             "routine_exercises",
-            listOf(long("id"), long("routineId"), long("exerciseId"), int("position"), int("setCount")),
+            listOf(long("id"), long("routineId"), long("exerciseId"), int("position")),
+            listOf("id"),
+        ),
+        Table(
+            "routine_sets",
+            listOf(
+                long("id"), long("routineExerciseId"), int("position"),
+                real("weightKg", true), int("reps", true), real("distanceM", true), real("durationS", true),
+                real("speedMps", true), real("inclinePct", true), real("rpe", true), int("autoMask"),
+            ),
             listOf("id"),
         ),
         Table(

@@ -14,6 +14,7 @@ import androidx.room.RoomDatabase
         SetEntity::class,
         RoutineEntity::class,
         RoutineExerciseEntity::class,
+        RoutineSetEntity::class,
         SettingEntity::class,
     ],
     version = SetlistDatabase.VERSION,
@@ -27,7 +28,7 @@ abstract class SetlistDatabase : RoomDatabase() {
     abstract fun progressDao(): ProgressDao
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
         const val FILE_NAME = "setlist.db"
 
         /**

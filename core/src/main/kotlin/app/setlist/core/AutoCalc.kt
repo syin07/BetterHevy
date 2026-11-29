@@ -28,6 +28,47 @@ object AutoCalc {
     fun isAuto(autoMask: Int, field: FieldType): Boolean =
         inTrio(field) && (autoMask and bit(field)) != 0
 
+    /** True if [columns] show the quantity behind [field]. A Pace column shows the speed. */
+    private fun shown(field: FieldType, columns: List<FieldType>): Boolean = when (field) {
+        FieldType.SPEED, FieldType.PACE -> FieldType.SPEED in columns || FieldType.PACE in columns
+        else -> field in columns
+    }
+
+    /** One of each stored quantity: every field except PACE, which is a view of SPEED. */
+    private val stored = FieldType.entries.filter { it != FieldType.PACE }
+
+    /**
+     * The part of a row that [columns] show: values of fields outside them are left out,
+     * then the calculated third value is re-derived from what is left. For planned values
+     * (PRD 4.10), where a removed column's values stay in storage but are not shown or used.
+     */
+    fun restrictTo(values: SetValues, autoMask: Int, columns: List<FieldType>): Result {
+        var v = SetValues.EMPTY
+        var mask = 0
+        for (field in stored) {
+            if (!shown(field, columns)) continue
+            v = v.with(field, values[field])
+            if (isAuto(autoMask, field)) mask = mask or bit(field)
+        }
+        return recalculate(v, mask, columns)
+    }
+
+    /**
+     * [edited] for the fields that [columns] show and [kept] for every other field. For
+     * saving a row that was edited through its columns without losing what it holds for
+     * columns that were removed. [restrictTo] of the result gives [edited] back.
+     */
+    fun withHidden(edited: Result, kept: Result, columns: List<FieldType>): Result {
+        var v = edited.values
+        var mask = edited.autoMask and trioMask
+        for (field in stored) {
+            if (shown(field, columns)) continue
+            v = v.with(field, kept.values[field])
+            mask = if (isAuto(kept.autoMask, field)) mask or bit(field) else mask and bit(field).inv()
+        }
+        return Result(v, mask)
+    }
+
     /** Applies one typed edit and returns the row's new values and mask. */
     fun applyEdit(
         values: SetValues,

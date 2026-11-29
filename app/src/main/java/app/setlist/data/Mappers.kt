@@ -1,7 +1,9 @@
 package app.setlist.data
 
+import app.setlist.core.AutoCalc
 import app.setlist.core.SetValues
 import app.setlist.data.db.ExerciseWithColumns
+import app.setlist.data.db.RoutineSetEntity
 import app.setlist.data.db.RoutineWithExercises
 import app.setlist.data.db.SetEntity
 import app.setlist.data.db.WorkoutEntity
@@ -11,6 +13,7 @@ import app.setlist.data.db.WorkoutWithExercises
 import app.setlist.data.model.Exercise
 import app.setlist.data.model.Routine
 import app.setlist.data.model.RoutineExercise
+import app.setlist.data.model.RoutineSet
 import app.setlist.data.model.Workout
 import app.setlist.data.model.WorkoutDetail
 import app.setlist.data.model.WorkoutExercise
@@ -81,16 +84,34 @@ internal fun WorkoutSummaryRow.toModel() = WorkoutSummary(
     prCount = prCount,
 )
 
+internal fun RoutineSetEntity.values() = SetValues(
+    weightKg = weightKg,
+    reps = reps,
+    distanceM = distanceM,
+    durationS = durationS,
+    speedMps = speedMps,
+    inclinePct = inclinePct,
+    rpe = rpe,
+)
+
+/** The routine in its exercises' current columns: a removed column's planned values are left out. */
 internal fun RoutineWithExercises.toModel() = Routine(
     id = routine.id,
     name = routine.name,
     exercises = exercises.sortedWith(compareBy({ it.entry.position }, { it.entry.id })).map {
+        val columns = it.columns.sortedBy { c -> c.position }.map { c -> c.field }
         RoutineExercise(
             exerciseId = it.entry.exerciseId,
             name = it.exercise.name,
             category = it.exercise.category,
-            columns = it.columns.sortedBy { c -> c.position }.map { c -> c.field },
-            setCount = it.entry.setCount,
+            columns = columns,
+            sets = it.sets.sortedWith(compareBy({ s -> s.position }, { s -> s.id }))
+                .take(Routine.MAX_SETS)
+                .map { s ->
+                    val shown = AutoCalc.restrictTo(s.values(), s.autoMask, columns)
+                    RoutineSet(id = s.id, values = shown.values, autoMask = shown.autoMask)
+                }
+                .ifEmpty { listOf(RoutineSet()) },
         )
     },
 )

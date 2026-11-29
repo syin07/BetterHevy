@@ -128,6 +128,18 @@ data class SetEntity(
     val autoMask: Int = 0,
     /** Name of the personal record this set holds (PRD 4.8), or null. */
     val prType: String? = null,
+    // The plan this row was started with: a copy of the routine set's planned values,
+    // taken when the workout started (PRD 4.10). All null for a row with no plan. A plan
+    // is only ever a placeholder; it is never read as a logged value.
+    val planWeightKg: Double? = null,
+    val planReps: Int? = null,
+    val planDistanceM: Double? = null,
+    val planDurationS: Double? = null,
+    val planSpeedMps: Double? = null,
+    val planInclinePct: Double? = null,
+    val planRpe: Double? = null,
+    /** Like [autoMask], for the planned values. */
+    @ColumnInfo(defaultValue = "0") val planAutoMask: Int = 0,
 )
 
 @Entity(tableName = "routines")
@@ -162,7 +174,39 @@ data class RoutineExerciseEntity(
     val routineId: Long,
     val exerciseId: Long,
     val position: Int,
-    val setCount: Int,
+)
+
+/**
+ * One set of an exercise in a routine, with its planned values (PRD 4.10). Every value
+ * is optional. Like a workout set it keeps every quantity it was ever given, whether or
+ * not the exercise still shows that column.
+ */
+@Entity(
+    tableName = "routine_sets",
+    foreignKeys = [
+        ForeignKey(
+            entity = RoutineExerciseEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["routineExerciseId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("routineExerciseId")],
+)
+data class RoutineSetEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val routineExerciseId: Long,
+    val position: Int,
+    val weightKg: Double? = null,
+    val reps: Int? = null,
+    val distanceM: Double? = null,
+    val durationS: Double? = null,
+    /** Speed and Pace share this one quantity. */
+    val speedMps: Double? = null,
+    val inclinePct: Double? = null,
+    val rpe: Double? = null,
+    /** Which of distance, duration and speed were calculated rather than typed; see [SetEntity.autoMask]. */
+    val autoMask: Int = 0,
 )
 
 /** Key-value app settings and small pieces of persistent state. See SettingsKeys. */
