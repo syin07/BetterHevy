@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * One planned set of an exercise being edited. [key] is the row's identity on screen (never
@@ -69,6 +71,8 @@ sealed interface EditorState {
         val saving: Boolean,
         val error: Boolean,
         val version: Long = 0,
+        /** A column change is being stored and followed: Save and Edit columns wait for it. */
+        val columnsPending: Boolean = false,
     ) : EditorState
 }
 
@@ -97,6 +101,9 @@ class RoutineEditorViewModel(
     private var draft = RoutineDraft()
     private var saving = false
     private var error = false
+
+    /** Column changes whose write or refresh has not finished. Not saved: after process death none is pending. */
+    private var pendingColumns = 0
     private var nextKey = handle.get<Long>(NEXT_KEY) ?: 1L
 
     /** Number of value edits so far; the version of the published state. */
@@ -155,7 +162,76 @@ class RoutineEditorViewModel(
      * covers a draft restored after process death.
      */
     fun dropMissingExercises() {
+        // Counted like a column change: until the draft is known to be in step, Save waits.
+        beginPending()
         viewModelScope.launch {
+            try {
+                followStoredExercises()
+            } finally {
+                endPending()
+            }
+        }
+    }
+
+    /**
+     * Stores [columns] as the columns of the exercise on the card with [exerciseKey], for that
+     * exercise everywhere and at once (PRD 4.10), through the write queue. When the write is
+     * done, every card of the exercise follows (see [dropMissingExercises]) on the draft as it
+     * is by then, so nothing typed meanwhile is lost. It is not an unsaved change of the routine.
+     * Nothing happens if the card is gone, the editor is not ready, the routine is being saved
+     * or the columns are the same.
+     */
+    fun setColumns(exerciseKey: Long, columns: List<FieldType>) {
+        if (_state.value !is EditorState.Ready || saving || pendingColumns > 0) return
+        val exercise = draft.exercises.firstOrNull { it.key == exerciseKey } ?: return
+        if (exercise.columns == columns) return
+        // Until the refresh has brought the stored planned values back into the draft, a Save
+        // would store the draft's empty cells over them, and a second dialog would start from
+        // the old columns. Both wait (see EditorState.Ready.columnsPending).
+        beginPending()
+        writes.post(
+            write = {
+                try {
+                    exercises.setColumns(exercise.exerciseId, columns)
+                } catch (e: Throwable) {
+                    // A failed write never calls `then`: the count comes down here instead.
+                    viewModelScope.launch { endPending() }
+                    throw e
+                }
+            },
+            then = {
+                viewModelScope.launch {
+                    try {
+                        followStoredExercises()
+                    } finally {
+                        endPending()
+                    }
+                }
+            },
+        )
+    }
+
+    /** Raised when a column write or a refresh starts, lowered when it has ended. Main thread only. */
+    private fun beginPending() {
+        pendingColumns++
+        if (_state.value is EditorState.Ready) publish()
+    }
+
+    private fun endPending() {
+        if (pendingColumns > 0) pendingColumns--
+        // Before the routine has loaded there is no Ready state to publish; the load publishes the count.
+        if (_state.value is EditorState.Ready) publish()
+    }
+
+    /** One refresh at a time, so the last one to apply is the last one to have read. */
+    private val refreshLock = Mutex()
+
+    private suspend fun followStoredExercises() {
+        // The lock covers the whole read-and-apply. A refresh that started before a column write
+        // committed may read the old columns, but it applies them before any refresh that starts
+        // after the commit has read (that one waits for the lock, FIFO), so the last refresh to
+        // apply has always read the committed columns. The post-write refresh starts after the commit.
+        refreshLock.withLock {
             val ids = draft.exercises.map { it.exerciseId }.distinct()
             val found = ids.associateWith { exercises.get(it) }
             val missing = found.filterValues { it == null }.keys
@@ -199,12 +275,13 @@ class RoutineEditorViewModel(
                     }
                 },
             )
-            if (_state.value !is EditorState.Ready) return@launch
+            if (_state.value !is EditorState.Ready) return
             val refreshed = refresh(draft, drop = true)
-            if (refreshed == draft) return@launch
+            val refreshedOriginal = refresh(original, drop = false)
+            if (refreshed == draft && refreshedOriginal == original) return
             // A column change made elsewhere is not an edit of the user's: it is no reason
             // to ask on leaving. A dropped exercise is.
-            original = refresh(original, drop = false)
+            original = refreshedOriginal
             draft = refreshed
             persistOriginal()
             persist()
@@ -294,7 +371,7 @@ class RoutineEditorViewModel(
     /** Saves through the write queue, then calls [onSaved]. A blank name or a second tap does nothing. */
     fun save(onSaved: () -> Unit) {
         val current = draft
-        if (saving || current.name.isBlank() || _state.value !is EditorState.Ready) return
+        if (saving || pendingColumns > 0 || current.name.isBlank() || _state.value !is EditorState.Ready) return
         saving = true
         error = false
         publish()
@@ -339,6 +416,7 @@ class RoutineEditorViewModel(
     private fun publish() {
         _state.value = EditorState.Ready(
             draft, dirty = draft != original, saving = saving, error = error, version = editSeq,
+            columnsPending = pendingColumns > 0,
         )
     }
 

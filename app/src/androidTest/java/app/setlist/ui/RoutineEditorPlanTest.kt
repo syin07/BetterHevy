@@ -621,6 +621,7 @@ class RoutineEditorPlanTest {
                                     index = 0, count = 2, exercise = exercise, version = 0, units = units,
                                     onSetField = { _, _, _ -> 0L }, editSeqNow = { 0L },
                                     onAddSet = {}, onRemoveSet = {}, onMove = {}, onRemove = {},
+                                    onEditColumns = {},
                                 )
                             }
                         }

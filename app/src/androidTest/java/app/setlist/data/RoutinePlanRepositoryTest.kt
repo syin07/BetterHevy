@@ -382,4 +382,78 @@ class RoutinePlanRepositoryTest {
         val plain = dao.getSet(dao.getSetsOfCard(workouts.addExercise(other, bench)).single().id)!!
         assertEquals(listOf(null, null, null, null, null, null, null, 0), plan(plain))
     }
+
+    // ---- Hidden values carried by the saved entry (SAN-199) ----
+
+    @Test
+    fun updateStoresAHiddenValueTheEntryCarriesInPlaceOfTheStoredOne() = runBlocking {
+        val id = routines.create("R", listOf(RoutineEntry(bench, listOf(lifts(60.0, 8), lifts(65.0, 6)))))!!
+        exercises.setColumns(bench, listOf(REPS))
+        val sets = routines.get(id)!!.exercises.single().sets
+        // Set 1 carries a weight typed before its column was removed; set 2 carries none.
+        val carried = sets[0].copy(values = SetValues(weightKg = 99.0, reps = 8))
+        assertTrue(routines.update(id, "R", listOf(RoutineEntry(bench, listOf(carried, sets[1])))))
+        assertEquals(listOf(99.0, 65.0), storedSets(id).map { it[2] })
+        exercises.setColumns(bench, listOf(WEIGHT, REPS))
+        assertEquals(
+            listOf(SetValues(weightKg = 99.0, reps = 8), SetValues(weightKg = 65.0, reps = 6)),
+            routines.get(id)!!.exercises.single().sets.map { it.values },
+        )
+    }
+
+    @Test
+    fun anEntryWithoutAHiddenValueKeepsTheStoredRowsOne() = runBlocking {
+        val id = routines.create("R", listOf(RoutineEntry(bench, listOf(lifts(60.0, 8)))))!!
+        exercises.setColumns(bench, listOf(REPS))
+        val set = routines.get(id)!!.exercises.single().sets.single()
+        assertTrue(routines.update(id, "R", listOf(RoutineEntry(bench, listOf(set.copy(values = SetValues(reps = 5)))))))
+        assertEquals(60.0, storedSets(id).single()[2])
+    }
+
+    @Test
+    fun createStoresTheHiddenValuesOfANewSet() = runBlocking {
+        val id = routines.create(
+            "R",
+            listOf(RoutineEntry(bench, listOf(lifts(60.0, 8)))),
+        )!!
+        exercises.setColumns(bench, listOf(REPS))
+        val fresh = routines.create("N", listOf(RoutineEntry(bench, listOf(lifts(70.0, 5)))))!!
+        assertEquals(70.0, storedSets(fresh).single()[2])
+        assertEquals(60.0, storedSets(id).single()[2])
+        // A new set added to an existing routine (id 0) stores its carried hidden value too.
+        val set = routines.get(id)!!.exercises.single().sets.single()
+        assertTrue(routines.update(id, "R", listOf(RoutineEntry(bench, listOf(set, lifts(80.0, 3))))))
+        assertEquals(listOf(60.0, 80.0), storedSets(id).map { it[2] })
+    }
+
+    @Test
+    fun aHiddenCalculatedValueKeepsItsMarkWhenCarried() = runBlocking {
+        val id = routines.create(
+            "R",
+            listOf(RoutineEntry(run, listOf(planned(SetValues(distanceM = 1000.0, durationS = 300.0))))),
+        )!!
+        exercises.setColumns(run, listOf(DISTANCE, DURATION))
+        val set = routines.get(id)!!.exercises.single().sets.single()
+        val carried = set.copy(
+            values = set.values.copy(speedMps = 1000.0 / 300.0), autoMask = set.autoMask or speedBit,
+        )
+        assertTrue(routines.update(id, "R", listOf(RoutineEntry(run, listOf(carried)))))
+        val row = storedSets(id).single()
+        assertEquals(1000.0 / 300.0, row[6] as Double, 1e-9)
+        assertEquals(speedBit.toLong(), row[9])
+    }
+
+    @Test
+    fun aCarriedSpeedIsAShownValueWhenAPaceColumnIsThere() = runBlocking {
+        val paced = exercises.create("Paced", Category.CARDIO, listOf(DISTANCE, PACE))!!
+        val id = routines.create("R", listOf(RoutineEntry(paced, listOf(planned(SetValues(speedMps = 3.0))))))!!
+        val set = routines.get(id)!!.exercises.single().sets.single()
+        // The entry's speed replaces the stored one: Pace shows the speed, so it is not hidden.
+        assertTrue(routines.update(id, "R", listOf(RoutineEntry(paced, listOf(set.copy(values = SetValues(speedMps = 4.0)))))))
+        assertEquals(4.0, storedSets(id).single()[6] as Double, 1e-9)
+        // And clearing it in the editor clears it: nothing is kept from the stored row.
+        val again = routines.get(id)!!.exercises.single().sets.single()
+        assertTrue(routines.update(id, "R", listOf(RoutineEntry(paced, listOf(again.copy(values = SetValues.EMPTY))))))
+        assertNull(storedSets(id).single()[6])
+    }
 }

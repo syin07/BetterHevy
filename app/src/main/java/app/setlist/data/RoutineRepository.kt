@@ -156,13 +156,37 @@ class RoutineRepository(
     }
 
     /**
-     * What to store for [set]: its values for the exercise's [columns] (with the
-     * calculated third value in step), plus whatever [stored] holds for other fields.
+     * What to store for [set]: its values for the exercise's [columns] (with the calculated
+     * third value in step), and for every other field the value the set itself carries (typed
+     * in the editor before its column was removed), else what [stored] holds. A value that was
+     * cleared in its cell before the column was hidden is not recorded as cleared (the set
+     * carries nothing), so the stored value stays.
      */
     private fun toStore(set: RoutineSet, columns: List<FieldType>, stored: RoutineSetEntity?): AutoCalc.Result {
-        val shown = AutoCalc.restrictTo(set.values.usable(), set.autoMask, columns)
-        if (stored == null) return shown
-        return AutoCalc.withHidden(shown, AutoCalc.Result(stored.values(), stored.autoMask), columns)
+        val usable = set.values.usable()
+        val shown = AutoCalc.restrictTo(usable, set.autoMask, columns)
+        var kept = stored?.let { AutoCalc.Result(it.values(), it.autoMask) } ?: AutoCalc.Result(SetValues.EMPTY, 0)
+        for (field in StoredFields) {
+            if (shows(field, columns)) continue
+            val carried = usable[field] ?: continue
+            val bit = 1 shl field.ordinal
+            kept = AutoCalc.Result(
+                kept.values.with(field, carried),
+                if (AutoCalc.isAuto(set.autoMask, field)) kept.autoMask or bit else kept.autoMask and bit.inv(),
+            )
+        }
+        return AutoCalc.withHidden(shown, kept, columns)
+    }
+
+    /** True if [columns] show the quantity behind [field] (a Pace column shows the speed). */
+    private fun shows(field: FieldType, columns: List<FieldType>): Boolean =
+        if (field == FieldType.SPEED) FieldType.SPEED in columns || FieldType.PACE in columns else field in columns
+
+    private companion object {
+        val StoredFields = listOf(
+            FieldType.WEIGHT, FieldType.REPS, FieldType.DISTANCE, FieldType.DURATION,
+            FieldType.SPEED, FieldType.INCLINE, FieldType.RPE,
+        )
     }
 
     /** A planned value that is not a finite number of zero or more is not stored. */

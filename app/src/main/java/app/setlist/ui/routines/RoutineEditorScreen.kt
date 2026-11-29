@@ -45,6 +45,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.setlist.R
 import app.setlist.ui.common.TestTags
 import app.setlist.ui.common.appContainer
+import app.setlist.ui.workout.EditColumnsDialog
 
 /**
  * Full-screen editor for a new or existing routine (PRD 4.2).
@@ -81,6 +82,8 @@ fun RoutineEditorScreen(
     val unitsState by unitsFlow.collectAsStateWithLifecycle(initialValue = null)
     val units = unitsState
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    // The card whose Edit columns dialog is open, by the exercise row's key.
+    var columnsFor by rememberSaveable { mutableStateOf<Long?>(null) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.dropMissingExercises() }
     // A pick that arrives before the routine has loaded waits; it is consumed once the editor is ready.
@@ -119,7 +122,7 @@ fun RoutineEditorScreen(
                             focusManager.clearFocus()
                             vm.save(onDone)
                         },
-                        enabled = ready != null && !ready.saving && ready.draft.name.isNotBlank(),
+                        enabled = ready != null && !ready.saving && !ready.columnsPending && ready.draft.name.isNotBlank(),
                         modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.EDITOR_SAVE),
                     ) { Text("Save") }
                 },
@@ -176,7 +179,13 @@ fun RoutineEditorScreen(
                         onRemoveSet = { vm.removeSet(exercise.key, it) },
                         onMove = { vm.move(exercise.key, it) },
                         onRemove = { vm.remove(exercise.key) },
+                        onEditColumns = {
+                            // Resolves an unfinished entry in a focused cell into the draft first.
+                            focusManager.clearFocus()
+                            columnsFor = exercise.key
+                        },
                         enabled = !ready.saving,
+                        editColumnsEnabled = !ready.columnsPending,
                     )
                 }
             }
@@ -190,6 +199,20 @@ fun RoutineEditorScreen(
                 }
             }
         }
+    }
+
+    val columnsExercise = ready?.draft?.exercises?.firstOrNull { it.key == columnsFor }
+    if (columnsExercise != null) {
+        EditColumnsDialog(
+            exerciseName = columnsExercise.name,
+            columns = columnsExercise.columns,
+            onSave = { columns ->
+                vm.setColumns(columnsExercise.key, columns)
+                columnsFor = null
+            },
+            onCancel = { columnsFor = null },
+            note = "Applies to this exercise everywhere right away, without waiting for the routine's Save.",
+        )
     }
 
     if (confirmDiscard) {
