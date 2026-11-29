@@ -27,7 +27,8 @@ Conventions every change follows:
 - Stored quantities are SI (kg, m, s, m/s). Only `FieldCodec` converts to display units.
 - User-initiated writes go through `container.writes.post { ... }` or `writes.run { ... }` (`WriteQueue`), never `viewModelScope`. See "Writes" in `docs/ARCHITECTURE.md`.
 - Set cells use `ui/common/SetFieldInput`, fed with versioned snapshots. Rows and cells with text state are wrapped in `key(...)`. Screens never see Room entities.
-- A schema change needs a new version, a `Migration`, a migration test and the lead's say. No destructive fallback, ever.
+- A schema change needs a new version, a `Migration`, a migration test and the lead's say. No destructive fallback, ever. The backup format then needs a new version too, an upgrade step in `BackupUpgrade` and a frozen sample (decision 0016 shows the whole path).
+- A routine's planned values and a workout row's plan are never logged values: only done sets' value columns count for History, graphs, records and the summary.
 - The manifest never gets `android.permission.INTERNET`.
 - UI test tags live in `ui/common/TestTags.kt`. UI text is inline English.
 - Enum constant names (`FieldType`, `Category`) are stored in the database: never rename them.
@@ -45,10 +46,10 @@ Run from the repo root. `./gw` is `./gradlew` with this machine's JDK 17 and And
 | Everything before a merge | `scripts/check.sh` (add `--no-emu` to skip emulator tests) |
 | Start headless emulators | `scripts/emulator.sh start` (`lead` = emulator-5554, `test` = emulator-5556); `stop`, `status` |
 | Install and open on the lead emulator | `adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk && adb -s emulator-5554 shell am start -n app.setlist/.MainActivity` (after `. scripts/env.sh`) |
-| Force-stop check (typed values and timer survive a kill) | `scripts/verify-force-stop.py` (drives the app installed on emulator-5554 through adb; clears its data) |
+| Force-stop check (typed values, the timer, a routine's planned values and a workout started from it survive a kill) | `scripts/verify-force-stop.py` (drives the app installed on emulator-5554 through adb; clears its data) |
 | Screenshot from the lead emulator | `scripts/shot.sh <name>` (writes `screenshots/<name>.png`, not committed) |
 | Signed release APK | `scripts/release.sh` from a clean `main` (creates the key in `~/setlist-release/` on first use; writes `~/setlist-release/Setlist-<version>.apk`; refuses a key other than the one pinned in `scripts/release-cert.sha256`) |
-| Upgrade check (a new version installs over an old one with data intact) | `scripts/verify-upgrade.py` (builds two release versions, drives emulator-5554; uninstalls the app there at the start and at the end, so its data on that emulator is lost) |
+| Upgrade check (the current code installs over the released version 1.0 with data intact) | `scripts/verify-upgrade.py` (installs `~/setlist-release/Setlist-1.0.125.apk`, or the file given with `--from`, uses it, then installs a release build of the current code over it, or the already built file given with `--to`; drives emulator-5554 and uninstalls the app there at the start and at the end, so its data on that emulator is lost) |
 | Performance check on the installed app | `scripts/make-large-backup.py base.json out.json` (a 500-workout backup from an exported one), push it to the emulator's Downloads, then `scripts/perf-check.py <file name>` (imports it through Settings on emulator-5554 and prints cold start and screen timings; see decision 0014) |
 | No-INTERNET check on the merged manifests | `scripts/check-manifest.sh` (part of `scripts/check.sh`) |
 

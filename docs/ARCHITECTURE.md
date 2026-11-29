@@ -83,7 +83,7 @@ data class RoutineEntry(exerciseId: Long, sets: List<RoutineSet>)   // also Rout
 - Editing planned values in a draft uses the same pure function as a workout: `AutoCalc.applyEdit(values, autoMask, columns, field, newValue)` returns the row's new values and mask.
 - `duplicate(id)` copies every set with everything it stores. `createFromWorkout` saves exercises and set counts with every planned value empty.
 
-A workout's copy of the plan lives on its set rows (`SetEntity.planWeightKg` … `planAutoMask`). Screens do not see it directly: it reaches them as `WorkoutSet.placeholder`.
+A workout's copy of the plan lives on its set rows (`SetEntity.planWeightKg` … `planAutoMask`), written by `WorkoutRepository.startFromRoutine` in the same transaction as the rows. Screens do not see it directly: it reaches them as `WorkoutSet.placeholder`, built by `Placeholders.merge` in `core` from the row's plan and the same-numbered row of the last finished workout (decision 0017). The same function feeds the tick-fill in `setDone`. Ticked rows of finished workouts keep their plan columns; nothing reads them.
 
 ## Writes
 
@@ -110,6 +110,9 @@ Rules:
 - A past workout's detail (`ui/history`) uses the same write path as the workout screen: versioned snapshots, `SetFieldInput`, every edit posted to the write queue. It has its own rows; it does not share composables with `ui/workout`.
 - Charts (`ui/progress/ProgressCharts.kt`) are drawn with Compose `Canvas` (decision 0009); series are computed in the view models off the main thread.
 - The workout screen (`ui/workout`) shows each exercise's own columns with sizes measured to fit (`CellStyle.kt`, decision 0013), placeholders, calculated values in italics, notes (`NoteField.kt`), Edit columns and Rest time from the card menu, and the rest bar as the screen's bottom bar. After Finish the route is replaced by `summary/{workoutId}` (`ui/summary`), which only reads. A done set that holds a record shows a badge; a tick that earns one sends a single celebration event from the view model (decision 0015), which the screen turns into confetti (`Confetti.kt`) and a haptic tick when the Celebrations setting is on.
+- The routine editor (`ui/routines`, decisions 0010 and 0017) keeps its whole draft in the view model and the `SavedStateHandle`; nothing is stored until Save. Each exercise is a `RoutineExerciseCard`: the workout screen's table without the checkbox, with a remove button per row. Its cells are `SetFieldInput` fed from the draft: `RoutineEditorViewModel.setField` applies an edit synchronously through `AutoCalc` and returns its edit count, which stands in for the write queue's sequence number. Draft rows have their own keys and carry the stored set id back to `RoutineRepository.update`.
+- Home (`ui/home`) lists the routines. A routine's sheet (`RoutineSheet.kt`) shows every set with its planned values, read-only, with Edit and Start pinned below. `HomeScreen` keeps which sheet is open (`sheetId`) and hides it while the editor is open (`sheetHiddenForEdit`), so it is back when the editor closes.
+- The table sizing in `ui/workout/CellStyle.kt` (`rememberCellStyle`, `headerLines`, the width constants) is `internal` and shared by the workout screen, the routine editor and the routine's sheet.
 - Settings (`ui/settings`) stores each change at once. Export and import go through the system file picker; `exportTo` and `importFrom` in the view model do the file work on the app scope, and the import itself runs in `writes.run { }` after checking that no workout is in progress.
 - View models are created with `appViewModel { SomeViewModel(it.workouts, it.writes) }` and expose `StateFlow`s.
 - Timers are computed from stored timestamps (`rememberElapsedSeconds`), so they are right after a restart.
@@ -130,7 +133,7 @@ Declared in the manifest: `POST_NOTIFICATIONS` (asked once, at the first workout
 
 | Kind | Where | Runs on |
 | --- | --- | --- |
-| Logic | `core/src/test` | JVM (`./gw :core:test`) |
+| Logic (auto-calculation, placeholders, metrics, records, streak, formats) | `core/src/test` | JVM (`./gw :core:test`) |
 | Repositories, migrations, install checks | `app/src/androidTest/.../data`, `AppInstallTest` | Headless emulator |
 | Platform (notifications, alarms) | `app/src/androidTest/.../platform` | Headless emulator; alarms through a fake seam, notifications awaited, never read once |
 | UI flows | `app/src/androidTest/.../ui` | Headless emulator, real database, reset by `TestSupport.resetApp()` |
@@ -139,4 +142,4 @@ Declared in the manifest: `POST_NOTIFICATIONS` (asked once, at the first workout
 
 ## Release
 
-`scripts/release.sh` builds the signed APK from a clean `main` (decision 0011). The signing key lives in `~/setlist-release/`, outside the repo; its public fingerprint is pinned in `scripts/release-cert.sha256`. `scripts/check-manifest.sh` (part of `scripts/check.sh`) fails if a merged manifest asks for `INTERNET`. `scripts/verify-upgrade.py` installs one release build over another on the lead emulator and checks the data is intact. `scripts/make-large-backup.py` produces a 500-workout backup for performance checks.
+`scripts/release.sh` builds the signed APK from a clean `main` (decision 0011). The signing key lives in `~/setlist-release/`, outside the repo; its public fingerprint is pinned in `scripts/release-cert.sha256`. `scripts/check-manifest.sh` (part of `scripts/check.sh`) fails if a merged manifest asks for `INTERNET`. `scripts/verify-upgrade.py` installs the released version 1.0 on the lead emulator, uses it, installs a release build of the current code over it and checks the data is intact; that runs the migrations on a database the released app created. `scripts/verify-force-stop.py` checks typed values, a routine's planned values and a workout started from it across a force stop. `scripts/make-large-backup.py` produces a 500-workout backup for performance checks.

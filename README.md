@@ -12,7 +12,7 @@ A personal workout logging app for one Google Pixel phone. It works fully offlin
 
 - Log a workout set by set, with each exercise's own columns (weight, reps, distance, duration, speed, pace, incline, RPE). Last time's values are shown greyed and fill in when you tick a set. Distance, duration and speed work each other out.
 - A rest timer after each ticked set, with a vibration at zero and a notification when the app is in the background.
-- Routines to start from, and Repeat on any past workout.
+- Routines to start from, with every set planned ahead in the exercise's own columns (weight and reps, or distance, time and speed, and so on): tap a routine on Home to see its plan, **Edit** to change it, **Start** to begin. In the workout the planned values are shown greyed, ahead of last time's, and one tap on a set's checkbox logs it. Repeat on any past workout.
 - History by month; every past workout can be opened and corrected.
 - Progress: workouts and time per week, and a graph per exercise.
 - Personal records with a badge and a bit of confetti, a weekly streak, a summary after each workout, and a reminder at 20:00 on days without one.
@@ -34,7 +34,7 @@ scripts/release.sh
 It must be run from the `main` branch with nothing uncommitted. After a few minutes it prints `release: OK` and the location of the app file, for example:
 
 ```
-Signed app file: /Users/you/setlist-release/Setlist-1.0.125.apk
+Signed app file: /Users/you/setlist-release/Setlist-1.1.140.apk
 ```
 
 The number at the end grows with every version. Use the file it printed in the steps below.
@@ -56,14 +56,14 @@ The first time you run it, it also creates the app's signing key in `~/setlist-r
 3. In Terminal:
 
 ```sh
-~/Library/Android/sdk/platform-tools/adb install -r ~/setlist-release/Setlist-1.0.125.apk
+~/Library/Android/sdk/platform-tools/adb install -r ~/setlist-release/Setlist-1.1.140.apk
 ```
 
 Use the file name that `scripts/release.sh` printed. It prints `Success`. Open **Setlist** from the app list.
 
 ### Updating later
 
-Run `scripts/release.sh` again and install the new file the same way, over the app that is already on the phone. **Do not uninstall first: uninstalling deletes the workouts.** Installing over the old version keeps everything.
+Run `scripts/release.sh` again and install the new file the same way, over the app that is already on the phone. **Do not uninstall first: uninstalling deletes the workouts.** Installing over the old version keeps everything: workouts, routines and a workout in progress. Version 1.1 (planned values in routines) installs over version 1.0 this way; routines made in 1.0 keep their exercises and set counts and start with nothing planned.
 
 Before any update, and every now and then anyway, make a backup on the phone: Setlist, Settings, **Export backup**. It saves everything to one file that **Import backup** can restore, on this phone or a new one.
 
@@ -83,7 +83,7 @@ Requirements on the Mac: JDK 17 from Homebrew (`brew install openjdk@17`) and th
 | Debug build | `./gw :app:assembleDebug` |
 | Every check (compile, unit tests, lint, no-internet check, tests on a headless emulator) | `scripts/check.sh` |
 | Signed release build | `scripts/release.sh` |
-| Check that an update keeps the data | `scripts/verify-upgrade.py` |
-| Check that typed values survive the app being killed | `scripts/verify-force-stop.py` |
+| Check that an update over the released version 1.0 keeps the data | `scripts/verify-upgrade.py` |
+| Check that typed values, a routine's planned values and a workout started from it survive the app being killed | `scripts/verify-force-stop.py` |
 
 The emulator used by the tests has no window; nothing appears on screen. More commands are in [`CLAUDE.md`](CLAUDE.md).
