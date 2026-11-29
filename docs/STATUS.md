@@ -1,4 +1,4 @@
-M7 NOT STARTED. Version 1.0 (M0 to M6) is finished and released; M7 (planned values in routines, PRD section 4.10) is specified and has issues, and no code for it exists yet. When M7 is merged, replace this paragraph with DONE.
+M7 IN PROGRESS. Version 1.0 (M0 to M6) is finished and released. M7 (planned values in routines, PRD section 4.10): the storage is merged (SAN-194); the workout placeholders, the routine editor and the routine's sheet on Home are with workers (SAN-195, SAN-196, SAN-197); the release is last (SAN-198). When M7 is merged, replace this paragraph with DONE.
 
 # Status
 
@@ -6,15 +6,17 @@ M7 NOT STARTED. Version 1.0 (M0 to M6) is finished and released; M7 (planned val
 
 From the user's first feedback (2026-11-28): set a routine's reps, speed and so on before the workout, so that during it he only ticks sets. PRD sections 4.10, 4.2, 4.3 and 4.6 were changed first; the checklist is PRD section 6, M7.
 
-| Issue | Module | What | Blocked by |
+| Issue | Module | What | State |
 | --- | --- | --- | --- |
-| SAN-194 | `data` (lead: schema) | Routines store a planned value for every set; database version 2 with a migration; backup format version 2 | none |
-| SAN-195 | `data` | Starting a routine shows its planned values as placeholders; one tap logs a planned set | SAN-194 |
-| SAN-196 | `ui` | Routine editor: a set table per exercise | SAN-194 |
-| SAN-197 | `ui` | Home: the routine's sheet lists planned values, with Edit beside Start | SAN-194 |
-| SAN-198 | `app` (lead) | End-to-end check, upgrade over 1.0, docs, signed release | SAN-195, SAN-196, SAN-197 |
+| SAN-194 | `data` (lead: schema) | Routines store a planned value for every set; database version 2 with a migration; backup format version 2 | Done (merge aa1d596, 2026-11-29) |
+| SAN-195 | `data` | Starting a routine shows its planned values as placeholders; one tap logs a planned set | In progress |
+| SAN-196 | `ui` | Routine editor: a set table per exercise | In progress |
+| SAN-197 | `ui` | Home: the routine's sheet lists planned values, with Edit beside Start | In progress |
+| SAN-198 | `app` (lead) | End-to-end check, upgrade over 1.0, docs, signed release | Blocked by SAN-195, SAN-196, SAN-197 |
 
-Product choices made when the PRD was changed (the lead logs them as a decision with SAN-194):
+What SAN-194 left for the others: the models and rules are in `docs/ARCHITECTURE.md` under "Routines and planned values". Until SAN-196 merges, the routine editor still saves set counts only, so saving a routine in it empties that routine's planned values (only a duplicate or an imported version 2 backup can have any yet). `scripts/verify-upgrade.py` still builds both versions from the current code; SAN-198 changes it to start from the released 1.0 file. That path was checked by hand for SAN-194: `~/setlist-release/Setlist-1.0.125.apk` with two routines, a finished workout and a workout in progress, then a release build of the new code installed over it, everything intact.
+
+Product choices made when the PRD was changed (decision 0016):
 
 - A planned value is a placeholder in the workout, ahead of last time's value; it is not a logged value until the set is ticked.
 - The workout takes a copy of the plan at the start; editing the routine later does not touch a workout in progress.
@@ -62,7 +64,7 @@ The signed app file is `~/setlist-release/Setlist-1.0.125.apk` (built from commi
 
 ## Known limits and choices worth knowing
 
-All decisions are in `docs/decisions/` (0001 to 0015). The ones a user might notice:
+All decisions are in `docs/decisions/` (0001 to 0016). The ones a user might notice:
 
 - The 20:00 reminder is decided once, when the alarm fires. If the phone is off at 20:00 there is none that day.
 - A backup does not carry three phone-specific settings (reminder bookkeeping, whether the notification permission was asked) or a running rest timer.
@@ -85,11 +87,11 @@ None.
 
 ## Tracker
 
-Linear project "BetterHevy" (team SAN): https://linear.app/sandyyin/project/betterhevy-7ddf3ccaa41d. Milestones M0 to M7. Every M0 to M6 issue is Done with its merge commit, and UI issues carry the steps run by hand and screenshots. M7 has SAN-194 to SAN-198, all Todo.
+Linear project "BetterHevy" (team SAN): https://linear.app/sandyyin/project/betterhevy-7ddf3ccaa41d. Milestones M0 to M7. Every M0 to M6 issue is Done with its merge commit, and UI issues carry the steps run by hand and screenshots. M7 has SAN-194 to SAN-198.
 
 ## Machine state
 
-Checked 2026-11-28 (Apple silicon Mac):
+Checked 2026-11-29 (Apple silicon Mac):
 
 - JDK 17: Homebrew `openjdk@17`. `./gw` selects it.
 - Android SDK: `~/Library/Android/sdk` (command-line tools, platform-tools, emulator, platforms 37.0 and 37.2, build-tools 37.0.0, system images for API 37 and API 29).
