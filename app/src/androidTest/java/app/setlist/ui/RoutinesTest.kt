@@ -375,6 +375,7 @@ class RoutinesTest {
             compose.onNodeWithTag(TestTags.editorAddSet(0)).assertIsEnabled()
             compose.scrollToTag(TestTags.editorAddSet(1))
             compose.onNodeWithTag(TestTags.editorAddSet(1)).assertIsNotEnabled()
+            compose.onNodeWithTag(TestTags.editorRemoveSet(1, 0)).assertIsEnabled()
         }
     }
 

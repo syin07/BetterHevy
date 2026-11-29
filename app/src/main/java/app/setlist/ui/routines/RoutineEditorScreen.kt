@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -75,6 +76,7 @@ fun RoutineEditorScreen(
         },
     )
     val state by vm.state.collectAsStateWithLifecycle()
+    val focusManager = LocalFocusManager.current
     val unitsFlow = remember { container.settings.unitPrefs }
     val unitsState by unitsFlow.collectAsStateWithLifecycle(initialValue = null)
     val units = unitsState
@@ -112,7 +114,11 @@ fun RoutineEditorScreen(
                 },
                 actions = {
                     TextButton(
-                        onClick = { vm.save(onDone) },
+                        onClick = {
+                            // Resolves an unfinished entry in a focused cell before the draft is saved.
+                            focusManager.clearFocus()
+                            vm.save(onDone)
+                        },
                         enabled = ready != null && !ready.saving && ready.draft.name.isNotBlank(),
                         modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.EDITOR_SAVE),
                     ) { Text("Save") }
@@ -126,7 +132,8 @@ fun RoutineEditorScreen(
         var nameText by remember { mutableStateOf(draft.name) }
         LazyColumn(
             modifier = Modifier.padding(padding).fillMaxSize().imePadding(),
-            contentPadding = PaddingValues(16.dp),
+            // Cards keep the workout screen's 8 dp side padding (five columns at 130% font need it).
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "name") {
@@ -138,7 +145,7 @@ fun RoutineEditorScreen(
                     },
                     singleLine = true,
                     label = { Text("Routine name") },
-                    modifier = Modifier.fillMaxWidth().testTag(TestTags.EDITOR_NAME),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag(TestTags.EDITOR_NAME),
                 )
             }
             if (ready.error) {
@@ -151,7 +158,7 @@ fun RoutineEditorScreen(
                         },
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.testTag(TestTags.EDITOR_ERROR),
+                        modifier = Modifier.padding(horizontal = 8.dp).testTag(TestTags.EDITOR_ERROR),
                     )
                 }
             }
@@ -167,15 +174,16 @@ fun RoutineEditorScreen(
                         editSeqNow = { vm.editSeq },
                         onAddSet = { vm.addSet(exercise.key) },
                         onRemoveSet = { vm.removeSet(exercise.key, it) },
-                        onMove = { vm.move(index, it) },
-                        onRemove = { vm.remove(index) },
+                        onMove = { vm.move(exercise.key, it) },
+                        onRemove = { vm.remove(exercise.key) },
+                        enabled = !ready.saving,
                     )
                 }
             }
             item(key = "add") {
                 OutlinedButton(
                     onClick = onPickExercise,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(TestTags.EDITOR_ADD_EXERCISE),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 48.dp).testTag(TestTags.EDITOR_ADD_EXERCISE),
                 ) {
                     Icon(painterResource(R.drawable.ic_add), contentDescription = null)
                     Text("Add exercise", modifier = Modifier.padding(start = 8.dp))

@@ -64,6 +64,8 @@ internal fun RoutineExerciseCard(
     onMove: (Int) -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
+    /** False while the routine is being saved: nothing typed then would be stored. */
+    enabled: Boolean = true,
 ) {
     Card(modifier = modifier.fillMaxWidth().testTag(TestTags.editorRow(index))) {
         Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
@@ -77,7 +79,7 @@ internal fun RoutineExerciseCard(
                 )
                 IconButton(
                     onClick = { onMove(-1) },
-                    enabled = index > 0,
+                    enabled = enabled && index > 0,
                     modifier = Modifier.size(48.dp).testTag(TestTags.editorUp(index)),
                 ) {
                     Icon(
@@ -88,12 +90,12 @@ internal fun RoutineExerciseCard(
                 }
                 IconButton(
                     onClick = { onMove(1) },
-                    enabled = index < count - 1,
+                    enabled = enabled && index < count - 1,
                     modifier = Modifier.size(48.dp).testTag(TestTags.editorDown(index)),
                 ) {
                     Icon(painterResource(R.drawable.ic_expand_more), contentDescription = "Move ${exercise.name} down")
                 }
-                IconButton(onClick = onRemove, modifier = Modifier.size(48.dp).testTag(TestTags.editorRemove(index))) {
+                IconButton(onClick = onRemove, enabled = enabled, modifier = Modifier.size(48.dp).testTag(TestTags.editorRemove(index))) {
                     Icon(painterResource(R.drawable.ic_delete), contentDescription = "Remove ${exercise.name}")
                 }
             }
@@ -117,6 +119,8 @@ internal fun RoutineExerciseCard(
                     exercise.sets.forEachIndexed { setIndex, set ->
                         // Keyed by the row's own key: removing a row above moves no text.
                         key(set.key) {
+                            // What the columns show of the row, as Save stores it.
+                            val shown = exercise.view(set)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
@@ -130,10 +134,11 @@ internal fun RoutineExerciseCard(
                                 )
                                 exercise.columns.forEach { field ->
                                     key(field) {
-                                        val calculated = set.values[field] != null && AutoCalc.isAuto(set.autoMask, field)
+                                        val calculated = shown.values[field] != null && AutoCalc.isAuto(shown.autoMask, field)
                                         SetFieldInput(
                                             field = field,
-                                            value = set.values[field],
+                                            value = shown.values[field],
+                                            enabled = enabled,
                                             version = version,
                                             units = units,
                                             onValueChange = { onSetField(set.key, field, it) },
@@ -152,7 +157,7 @@ internal fun RoutineExerciseCard(
                                 }
                                 IconButton(
                                     onClick = { onRemoveSet(set.key) },
-                                    enabled = exercise.sets.size > MIN_SETS,
+                                    enabled = enabled && exercise.sets.size > MIN_SETS,
                                     modifier = Modifier.size(DoneWidth)
                                         .testTag(TestTags.editorRemoveSet(index, setIndex)),
                                 ) {
@@ -166,7 +171,7 @@ internal fun RoutineExerciseCard(
                     }
                     TextButton(
                         onClick = onAddSet,
-                        enabled = exercise.sets.size < MAX_SETS,
+                        enabled = enabled && exercise.sets.size < MAX_SETS,
                         modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.editorAddSet(index)),
                     ) {
                         Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))

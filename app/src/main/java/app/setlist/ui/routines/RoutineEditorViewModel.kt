@@ -32,9 +32,23 @@ data class DraftExercise(
     val name: String,
     val columns: List<FieldType>,
     val sets: List<DraftSet>,
-) {
-    val setCount: Int get() = sets.size
+)
+
+/**
+ * What the columns show of [set]: values of hidden columns left out, and the calculated third
+ * value derived from what is left. The cells show this, and Save stores exactly this for the
+ * shown columns; the hidden values stay in the draft.
+ */
+fun DraftExercise.view(set: DraftSet): AutoCalc.Result = AutoCalc.restrictTo(set.values, set.autoMask, columns)
+
+/** [set] re-derived for [newColumns]: hidden values are kept, calculation follows what is shown. */
+private fun derive(set: DraftSet, newColumns: List<FieldType>): DraftSet {
+    val old = AutoCalc.Result(set.values, set.autoMask)
+    val r = AutoCalc.withHidden(AutoCalc.restrictTo(set.values, set.autoMask, newColumns), old, newColumns)
+    return set.copy(values = r.values, autoMask = r.autoMask)
 }
+
+private fun quantity(f: FieldType) = if (f == FieldType.PACE) FieldType.SPEED else f
 
 /** The routine being edited, as the screen shows it. */
 data class RoutineDraft(val name: String = "", val exercises: List<DraftExercise> = emptyList())
@@ -90,13 +104,18 @@ class RoutineEditorViewModel(
         private set
 
     init {
-        val saved = handle.read(DRAFT)
-        if (saved != null) {
+        val saved = runCatching { handle.read(DRAFT) }.getOrNull()
+        val savedOriginal = runCatching { handle.read(ORIGINAL) }.getOrNull()
+        if (saved != null && savedOriginal != null) {
             draft = saved
-            original = handle.read(ORIGINAL) ?: RoutineDraft()
+            original = savedOriginal
+            nextKey = maxOf(nextKey, (saved.exercises + savedOriginal.exercises).maxOfOrNull { e ->
+                maxOf(e.key, e.sets.maxOfOrNull { it.key } ?: 0L)
+            }?.plus(1) ?: 1L)
             publish()
         } else if (routineId == null) {
             publish()
+            persistOriginal()
             persist()
         } else {
             viewModelScope.launch {
@@ -117,6 +136,7 @@ class RoutineEditorViewModel(
                         },
                     )
                     draft = original
+                    persistOriginal()
                     persist()
                     publish()
                     dropMissingExercises()
@@ -130,18 +150,53 @@ class RoutineEditorViewModel(
     /**
      * Drops draft rows whose exercise no longer exists (deleted elsewhere) and refreshes the
      * name and columns of the others, so the editor follows a column change made elsewhere.
-     * The values of the draft are kept. Called when the editor resumes, which also covers a
-     * draft restored after process death.
+     * Hidden values stay in the draft but take no part in calculation; a column that comes
+     * back shows the stored planned value again. Called when the editor resumes, which also
+     * covers a draft restored after process death.
      */
     fun dropMissingExercises() {
         viewModelScope.launch {
             val ids = draft.exercises.map { it.exerciseId }.distinct()
             val found = ids.associateWith { exercises.get(it) }
             val missing = found.filterValues { it == null }.keys
+            val gains = draft.exercises.plus(original.exercises).any { e ->
+                val cols = found[e.exerciseId]?.columns ?: return@any false
+                cols.any { c -> e.columns.none { quantity(it) == quantity(c) } }
+            }
+            val stored: Map<Long, RoutineSet> = if (gains && routineId != null) {
+                routines.get(routineId)?.exercises.orEmpty().flatMap { it.sets }.associateBy { it.id }
+            } else {
+                emptyMap()
+            }
+            fun refreshSet(set: DraftSet, e: DraftExercise, cols: List<FieldType>): DraftSet {
+                var cur = set
+                val gained = cols.filter { c -> e.columns.none { quantity(it) == quantity(c) } }.map { quantity(it) }.distinct()
+                val fromStore = stored[set.id]
+                if (fromStore != null) {
+                    for (f in gained) {
+                        if (cur.values[f] != null) continue
+                        val r = AutoCalc.withHidden(
+                            AutoCalc.Result(fromStore.values, fromStore.autoMask),
+                            AutoCalc.Result(cur.values, cur.autoMask),
+                            listOf(f),
+                        )
+                        cur = cur.copy(values = r.values, autoMask = r.autoMask)
+                    }
+                }
+                return derive(cur, cols)
+            }
             fun refresh(d: RoutineDraft, drop: Boolean) = d.copy(
                 exercises = d.exercises.filter { !drop || it.exerciseId !in missing }.map { e ->
                     val current = found[e.exerciseId]
-                    if (current == null) e else e.copy(name = current.name, columns = current.columns)
+                    when {
+                        current == null -> e
+                        current.columns == e.columns -> e.copy(name = current.name)
+                        else -> e.copy(
+                            name = current.name,
+                            columns = current.columns,
+                            sets = e.sets.map { refreshSet(it, e, current.columns) },
+                        )
+                    }
                 },
             )
             if (_state.value !is EditorState.Ready) return@launch
@@ -151,6 +206,7 @@ class RoutineEditorViewModel(
             // to ask on leaving. A dropped exercise is.
             original = refresh(original, drop = false)
             draft = refreshed
+            persistOriginal()
             persist()
             publish()
         }
@@ -184,7 +240,10 @@ class RoutineEditorViewModel(
         if (_state.value !is EditorState.Ready) return editSeq
         val exercise = draft.exercises.firstOrNull { it.key == exerciseKey } ?: return editSeq
         val set = exercise.sets.firstOrNull { it.key == setKey } ?: return editSeq
-        val result = AutoCalc.applyEdit(set.values, set.autoMask, exercise.columns, field, value)
+        // Calculation sees only what the columns show; hidden values are kept as they are.
+        val shown = AutoCalc.restrictTo(set.values, set.autoMask, exercise.columns)
+        val edited = AutoCalc.applyEdit(shown.values, shown.autoMask, exercise.columns, field, value)
+        val result = AutoCalc.withHidden(edited, AutoCalc.Result(set.values, set.autoMask), exercise.columns)
         editSeq++
         draft = draft.copy(
             exercises = draft.exercises.map { e ->
@@ -200,7 +259,7 @@ class RoutineEditorViewModel(
 
     /** Appends a row that copies the planned values of the last one. */
     fun addSet(exerciseKey: Long) = changeExercise(exerciseKey) { e ->
-        val last = e.sets.lastOrNull()
+        val last = e.sets.lastOrNull()?.let { e.view(it) }
         if (e.sets.size >= MAX_SETS) {
             e
         } else {
@@ -217,11 +276,13 @@ class RoutineEditorViewModel(
         d.copy(exercises = d.exercises.map { if (it.key == exerciseKey) f(it) else it })
     }
 
-    fun remove(index: Int) = change { d -> d.copy(exercises = d.exercises.filterIndexed { i, _ -> i != index }) }
+    /** Removes an exercise by its key: a second tap for a key that is gone does nothing. */
+    fun remove(exerciseKey: Long) = change { d -> d.copy(exercises = d.exercises.filter { it.key != exerciseKey }) }
 
-    fun move(index: Int, by: Int) = change { d ->
+    fun move(exerciseKey: Long, by: Int) = change { d ->
+        val index = d.exercises.indexOfFirst { it.key == exerciseKey }
         val target = index + by
-        if (index !in d.exercises.indices || target !in d.exercises.indices) {
+        if (index < 0 || target !in d.exercises.indices) {
             d
         } else {
             val list = d.exercises.toMutableList()
@@ -283,9 +344,11 @@ class RoutineEditorViewModel(
 
     private fun persist() {
         handle.write(DRAFT, draft)
-        handle.write(ORIGINAL, original)
         handle[NEXT_KEY] = nextKey
     }
+
+    /** The original changes rarely (load, column refresh), so it is written only then. */
+    private fun persistOriginal() = handle.write(ORIGINAL, original)
 
     private companion object {
         const val DEFAULT_SETS = 3

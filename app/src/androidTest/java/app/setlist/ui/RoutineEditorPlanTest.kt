@@ -3,6 +3,7 @@ package app.setlist.ui
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -28,6 +29,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import android.os.Parcel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -387,6 +390,20 @@ class RoutineEditorPlanTest {
         assertEquals(7, set.values.reps)
     }
 
+    /** The saved state as the system keeps it over process death: through a Parcel. */
+    private fun throughParcel(handle: SavedStateHandle): SavedStateHandle {
+        val bundle = handle.savedStateProvider().saveState()
+        val parcel = Parcel.obtain()
+        try {
+            parcel.writeBundle(bundle)
+            parcel.setDataPosition(0)
+            val read = parcel.readBundle(RoutineEditorViewModel::class.java.classLoader)
+            return SavedStateHandle.createHandle(read, null)
+        } finally {
+            parcel.recycle()
+        }
+    }
+
     @Test
     fun theDraftIsRestoredFromTheSavedState() {
         val benchId = exerciseId("Bench Press")
@@ -402,8 +419,7 @@ class RoutineEditorPlanTest {
         val expected = (first.state.value as EditorState.Ready).draft
         assertEquals(4, expected.exercises.single().sets.size)
 
-        // A new process: a new view model over the saved state alone.
-        val restored = newViewModel(SavedStateHandle(handle.keys().associateWith { handle.get<Any>(it) }))
+        val restored = newViewModel(throughParcel(handle))
         val ready = restored.state.value as EditorState.Ready
         assertEquals(expected, ready.draft)
         assertTrue(ready.dirty)
@@ -413,10 +429,65 @@ class RoutineEditorPlanTest {
         assertEquals(keys.size, keys.toSet().size)
     }
 
-    private fun newViewModel(handle: SavedStateHandle): RoutineEditorViewModel {
+    @Test
+    fun anExistingRoutineKeepsItsSetIdsOnTheDraftAndTheOriginalAfterARestore() {
+        val id = seed("Push", "Bench Press" to listOf(plan(100.0, 5), plan(90.0, 6)))
+        setColumns("Bench Press", listOf(FieldType.REPS, FieldType.RPE)) // weight is hidden now
+        val handle = SavedStateHandle()
+        val first = newViewModel(handle, id)
+        awaitDraft(first) { it.exercises.size == 1 }
+        val ex = (first.state.value as EditorState.Ready).draft.exercises.single()
+        first.setField(ex.key, ex.sets[0].key, FieldType.REPS, 9.0)
+        val before = (first.state.value as EditorState.Ready).draft
+
+        val restored = newViewModel(throughParcel(handle), id)
+        val ready = restored.state.value as EditorState.Ready
+        assertEquals(before, ready.draft)
+        assertEquals(stored(id).exercises.single().sets.map { it.id }, ready.draft.exercises.single().sets.map { it.id })
+        assertTrue(ready.dirty)
+        // Putting the value back equals the restored original, ids and keys included.
+        restored.setField(ex.key, ex.sets[0].key, FieldType.REPS, 5.0)
+        assertTrue(!(restored.state.value as EditorState.Ready).dirty)
+        restored.setField(ex.key, ex.sets[1].key, FieldType.REPS, 7.0)
+        restored.save {}
+        runBlocking { container.writes.drain() }
+        setColumns("Bench Press", listOf(FieldType.WEIGHT, FieldType.REPS))
+        val sets = stored(id).exercises.single().sets
+        assertEquals(listOf(100.0, 90.0), sets.map { it.values.weightKg })
+        assertEquals(listOf(5, 7), sets.map { it.values.reps })
+    }
+
+    @Test
+    fun aDamagedSavedStateFallsBackToLoadingTheRoutine() {
+        val id = seed("Push", "Bench Press" to listOf(plan(100.0, 5)))
+        val handle = SavedStateHandle()
+        val first = newViewModel(handle, id)
+        awaitDraft(first) { it.exercises.size == 1 }
+        handle["draft_counts"] = intArrayOf(5) // five sets announced, one stored
+        val restored = newViewModel(handle, id)
+        awaitDraft(restored) { it.exercises.size == 1 && it.exercises.single().sets.size == 1 }
+    }
+
+    @Test
+    fun removingTheSameExerciseKeyTwiceRemovesOnlyOne() {
+        val handle = SavedStateHandle()
+        val vm = newViewModel(handle)
+        vm.addExercise(exerciseId("Bench Press"))
+        awaitDraft(vm) { it.exercises.size == 1 }
+        vm.addExercise(exerciseId("Squat"))
+        awaitDraft(vm) { it.exercises.size == 2 }
+        val key = (vm.state.value as EditorState.Ready).draft.exercises[0].key
+        vm.remove(key)
+        vm.remove(key)
+        assertEquals(listOf("Squat"), (vm.state.value as EditorState.Ready).draft.exercises.map { it.name })
+        vm.move(key, 1)
+        assertEquals(1, (vm.state.value as EditorState.Ready).draft.exercises.size)
+    }
+
+    private fun newViewModel(handle: SavedStateHandle, routineId: Long? = null): RoutineEditorViewModel {
         var vm: RoutineEditorViewModel? = null
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            vm = RoutineEditorViewModel(null, container.routines, container.exercises, container.writes, handle)
+            vm = RoutineEditorViewModel(routineId, container.routines, container.exercises, container.writes, handle)
         }
         return vm!!
     }
@@ -448,10 +519,70 @@ class RoutineEditorPlanTest {
         assertNotNull(set.values.reps)
     }
 
+    private fun pauseAndResume(scenario: ActivityScenario<MainActivity>) {
+        scenario.moveToState(Lifecycle.State.STARTED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun hiddenColumnsTakePartInNeitherDisplayNorCalculationAndSaveStoresWhatWasShown() {
+        setColumns("Bench Press", listOf(FieldType.DISTANCE, FieldType.DURATION, FieldType.SPEED))
+        launch { scenario ->
+            openNew("Cols", "Bench Press")
+            type(0, 0, FieldType.DISTANCE, "1")
+            type(0, 0, FieldType.DURATION, "500")
+            waitForText(0, 0, FieldType.SPEED, "12.0")
+            // The distance column goes away while the editor is open.
+            setColumns("Bench Press", listOf(FieldType.DURATION, FieldType.SPEED, FieldType.REPS))
+            pauseAndResume(scenario)
+            compose.waitForTag(TestTags.editorColumnHeader(0, "REPS"))
+            waitForText(0, 0, FieldType.SPEED, "") // lost its input: no longer shown
+            // A later edit does not calculate from the hidden distance.
+            type(0, 0, FieldType.DURATION, "1000")
+            type(0, 0, FieldType.REPS, "4") // moves focus: the duration is settled
+            waitForText(0, 0, FieldType.DURATION, "10:00")
+            waitForText(0, 0, FieldType.SPEED, "")
+            save("Cols")
+        }
+        val set = storedOnly().exercises.single().sets.first()
+        assertEquals(600.0, set.values.durationS!!, 0.001)
+        assertNull(set.values.speedMps)
+        assertEquals(4, set.values.reps)
+    }
+
+    @Test
+    fun aColumnThatComesBackWhileTheEditorIsOpenKeepsItsStoredPlannedValue() {
+        val id = seed("Push", "Bench Press" to listOf(plan(100.0, 5)))
+        setColumns("Bench Press", listOf(FieldType.REPS, FieldType.RPE))
+        launch { scenario ->
+            openEdit("Push")
+            waitForText(0, 0, FieldType.REPS, "5")
+            setColumns("Bench Press", listOf(FieldType.WEIGHT, FieldType.REPS))
+            pauseAndResume(scenario)
+            waitForText(0, 0, FieldType.WEIGHT, "100")
+            save("Push")
+        }
+        assertEquals(100.0, stored(id).exercises.single().sets.single().values.weightKg!!, 0.001)
+    }
+
+    @Test
+    fun savingWithAnUnfinishedEntryInAFocusedCellDropsTheUnfinishedEntry() {
+        setColumns("Bench Press", listOf(FieldType.DURATION, FieldType.REPS))
+        launch {
+            openNew("Half", "Bench Press")
+            type(0, 0, FieldType.DURATION, "5")
+            scrollTo(cell(0, 0, FieldType.DURATION))
+            compose.onNodeWithTag(cell(0, 0, FieldType.DURATION)).performTextInput(":") // "5:" is not complete
+            save("Half")
+        }
+        assertNull(storedOnly().exercises.single().sets.first().values.durationS)
+    }
+
     // ---- Layout ----
 
     private val fiveColumns = listOf(
-        FieldType.DISTANCE, FieldType.DURATION, FieldType.SPEED, FieldType.INCLINE, FieldType.RPE,
+        FieldType.WEIGHT, FieldType.DISTANCE, FieldType.DURATION, FieldType.PACE, FieldType.INCLINE,
     )
 
     private fun layoutOf(node: SemanticsNode): TextLayoutResult {
@@ -465,43 +596,43 @@ class RoutineEditorPlanTest {
         assertTrue("$r leaves $frame", r.left >= frame.left - 0.5f && r.right <= frame.right + 0.5f)
     }
 
+    /** The card as it ships: in a phone-wide frame, with the 8 dp side padding the editor's list gives it. */
     @Test
     fun fiveColumnsAtLargeFontScaleHaveNoClippedOrOverlappingCellsAndBigTargets() {
+        val units = UnitPrefs.METRIC
+        val values = SetValues(
+            weightKg = 100.25, distanceM = 12_340.0, durationS = 5_025.0, speedMps = 1000.0 / 754.0, inclinePct = 12.5,
+        )
+        val shown = listOf("100.25", "12.34", "1:23:45", "12:34", "12.5")
+        assertEquals(shown, fiveColumns.map { app.setlist.core.FieldCodec.format(it, values[it]!!, units) })
         val exercise = DraftExercise(
             key = 1, exerciseId = 1, name = "Treadmill run with a long name", columns = fiveColumns,
-            sets = listOf(
-                DraftSet(
-                    1, 1,
-                    SetValues(
-                        distanceM = 12_340.0, durationS = 5_025.0, speedMps = 10.5 / 3.6,
-                        inclinePct = 12.5, rpe = 9.5,
-                    ),
-                    0,
-                ),
-                DraftSet(2, 2, SetValues.EMPTY, 0),
-            ),
+            sets = listOf(DraftSet(1, 1, values, 0), DraftSet(2, 2, SetValues.EMPTY, 0)),
         )
         val scenario = ActivityScenario.launch(ComponentActivity::class.java)
-        scenario.onActivity { it.setContent {
-            val base = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 1.3f)) {
-                SetlistTheme {
-                    Box(Modifier.width(411.dp).testTag("frame")) {
-                        RoutineExerciseCard(
-                            index = 0, count = 2, exercise = exercise, version = 0, units = UnitPrefs.METRIC,
-                            onSetField = { _, _, _ -> 0L }, editSeqNow = { 0L },
-                            onAddSet = {}, onRemoveSet = {}, onMove = {}, onRemove = {},
-                        )
+        scenario.onActivity {
+            it.setContent {
+                val base = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 1.3f)) {
+                    SetlistTheme {
+                        Box(Modifier.width(411.dp).testTag("frame")) {
+                            Box(Modifier.padding(horizontal = 8.dp)) {
+                                RoutineExerciseCard(
+                                    index = 0, count = 2, exercise = exercise, version = 0, units = units,
+                                    onSetField = { _, _, _ -> 0L }, editSeqNow = { 0L },
+                                    onAddSet = {}, onRemoveSet = {}, onMove = {}, onRemove = {},
+                                )
+                            }
+                        }
                     }
                 }
             }
-        } }
+        }
         compose.waitForIdle()
         val frameNode = compose.onNodeWithTag("frame").fetchSemanticsNode()
         val frame = frameNode.boundsInRoot
         val density = frameNode.layoutInfo.density.density
         val min = 48 * density - 0.5f
-        val shown = listOf("12.34", "1:23:45", "10.5", "12.5", "9.5")
 
         for (set in 0..1) {
             val cells = fiveColumns.map {
@@ -516,9 +647,12 @@ class RoutineEditorPlanTest {
                 if (set == 0) {
                     assertEquals(shown[i], node.config.getOrNull(SemanticsProperties.EditableText)?.text)
                     val layout = layoutOf(node)
+                    assertEquals("the test must run at 130% font", 1.3f, layout.layoutInput.density.fontScale, 0.001f)
                     assertEquals("value $i wraps", 1, layout.lineCount)
                     val width = layout.getLineRight(0) - layout.getLineLeft(0)
-                    assertTrue("value $i is clipped", width + 2f * density <= b.width)
+                    val sp = layout.layoutInput.style.fontSize.value
+                    val pad = (if (sp >= 16f) 6f else if (sp >= 14f) 4f else 2f) * density
+                    assertTrue("value $i has no room: $width + ${2 * pad} in ${b.width} at $sp sp", width + 2 * pad + 1f * density <= b.width)
                 }
             }
             assertTrue("last cell overlaps the remove button", cells.last().boundsInRoot.right <= remove.left + 0.5f)
@@ -528,9 +662,12 @@ class RoutineEditorPlanTest {
         fiveColumns.forEach { field ->
             val header = compose.onNodeWithTag(TestTags.editorColumnHeader(0, field.name), useUnmergedTree = true)
                 .fetchSemanticsNode()
-            header.children.forEach { child ->
-                val text = child.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
-                if (text.isBlank()) return@forEach
+            val lines = header.children.map { child ->
+                child.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty() to child
+            }.filter { it.first.isNotBlank() }
+            val expectedLines = app.setlist.ui.workout.headerLines(field, units)
+            assertEquals("header lines of $field", expectedLines, lines.map { it.first })
+            lines.forEach { (text, child) ->
                 val l = layoutOf(child)
                 val w = l.getLineRight(0) - l.getLineLeft(0)
                 assertTrue("header '$text' is clipped", w + 1f * density <= header.boundsInRoot.width)
