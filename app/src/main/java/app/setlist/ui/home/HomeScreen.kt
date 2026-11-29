@@ -50,7 +50,9 @@ import app.setlist.WriteQueue
 import app.setlist.core.Clock
 import app.setlist.core.formatDurationShort
 import app.setlist.core.weeklyStreak
+import app.setlist.core.UnitPrefs
 import app.setlist.data.RoutineRepository
+import app.setlist.data.SettingsRepository
 import app.setlist.data.WorkoutRepository
 import app.setlist.data.model.Routine
 import app.setlist.data.model.Workout
@@ -76,7 +78,12 @@ class HomeViewModel(
     private val routineRepo: RoutineRepository,
     private val writes: WriteQueue,
     private val clock: Clock,
+    settings: SettingsRepository,
 ) : ViewModel() {
+    /** The user's display units; null until loaded. */
+    val units: StateFlow<UnitPrefs?> =
+        settings.unitPrefs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val activeWorkout: StateFlow<Workout?> =
         workouts.activeWorkout.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -168,9 +175,10 @@ internal fun lastWorkoutText(w: WorkoutSummary): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(onOpenWorkout: () -> Unit, onEditRoutine: (routineId: Long?) -> Unit = {}) {
-    val vm = appViewModel { HomeViewModel(it.workouts, it.routines, it.writes, it.clock) }
+    val vm = appViewModel { HomeViewModel(it.workouts, it.routines, it.writes, it.clock, it.settings) }
     val active by vm.activeWorkout.collectAsStateWithLifecycle()
     val routines by vm.routines.collectAsStateWithLifecycle()
+    val units by vm.units.collectAsStateWithLifecycle()
     val streak by vm.streak.collectAsStateWithLifecycle()
     val last by vm.lastWorkout.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshToday() }
@@ -279,11 +287,15 @@ fun HomeScreen(onOpenWorkout: () -> Unit, onEditRoutine: (routineId: Long?) -> U
     }
 
     val sheetRoutine = routines?.firstOrNull { it.id == sheetId }
-    if (sheetRoutine != null) {
+    val sheetUnits = units
+    if (sheetRoutine != null && sheetUnits != null) {
         RoutineSheet(
             routine = sheetRoutine,
+            units = sheetUnits,
             workoutActive = active != null,
             onDismiss = { sheetId = 0L },
+            // sheetId stays set: when the editor closes, Home comes back with this sheet open.
+            onEdit = { onEditRoutine(sheetRoutine.id) },
             onStart = {
                 pendingRoutine = sheetRoutine.id
                 askNotificationPermission {
@@ -380,55 +392,6 @@ private fun RoutineCard(
                     )
                 }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun RoutineSheet(
-    routine: Routine,
-    workoutActive: Boolean,
-    onDismiss: () -> Unit,
-    onStart: () -> Unit,
-) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        modifier = Modifier.testTag(TestTags.ROUTINE_SHEET),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(routine.name, style = MaterialTheme.typography.titleLarge)
-            Column(
-                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (routine.exercises.isEmpty()) {
-                    Text("No exercises yet. Edit the routine to add some.", style = MaterialTheme.typography.bodyMedium)
-                }
-                routine.exercises.forEach {
-                    Text(
-                        "${it.name} · ${it.setCount} ${if (it.setCount == 1) "set" else "sets"}",
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
-            }
-            if (workoutActive) {
-                Text(
-                    "Finish or discard your current workout to start a routine.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag(TestTags.ROUTINE_START_NOTE),
-                )
-            }
-            Button(
-                onClick = onStart,
-                enabled = !workoutActive,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(TestTags.ROUTINE_START),
-            ) { Text("Start", style = MaterialTheme.typography.titleMedium) }
         }
     }
 }
