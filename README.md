@@ -1,3 +1,5 @@
+My friends wanted a simple workout logging app but they got paywalled by Hevy, so I built a better one with Claude.
+
 # Setlist
 
 A personal workout logging app for one Google Pixel phone. It works fully offline: no account, no server, no internet permission. Sets are saved the moment they are typed.
