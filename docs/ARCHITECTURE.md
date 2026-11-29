@@ -10,7 +10,7 @@ core/                     Gradle module :core. Pure Kotlin, no Android.
                           BuiltInExercises, Clock, time formatting, naming.
 app/                      Gradle module :app. The Android application.
   app.setlist             SetlistApp, AppContainer, WriteQueue, MainActivity   (lead)
-  app.setlist.data        Repositories, mappers, backup format, RecordsUpdater
+  app.setlist.data        Repositories, mappers, backup format (and its upgrade steps), RecordsUpdater
   app.setlist.data.db     Room: Entities, one file per DAO, Relations, SetlistDatabase, Migrations
   app.setlist.data.model  Plain models the repositories return
   app.setlist.ui          SetlistRoot (navigation, tabs, active workout bar)   (lead)
@@ -28,7 +28,7 @@ Dependencies point one way: `ui` → `data` → `core`. `platform` uses `data` a
 
 ## Data
 
-One Room database, `setlist.db`, version 1. Tables:
+One Room database, `setlist.db`, version 2 (version 1 was release 1.0; decision 0016). Tables:
 
 | Table | Holds |
 | --- | --- |
@@ -36,8 +36,8 @@ One Room database, `setlist.db`, version 1. Tables:
 | `exercise_columns` | The ordered set columns of each exercise: `(exerciseId, field, position)`. |
 | `workouts` | Name, start time, finish time (null while active), note, source routine id. |
 | `workout_exercises` | The exercise cards of a workout, in order, each with a note. |
-| `sets` | One row per set: position, done flag, completion time, one nullable column per quantity, `autoMask`, `prType`. |
-| `routines`, `routine_exercises` | Saved routines: ordered exercises with a set count each. |
+| `sets` | One row per set: position, done flag, completion time, one nullable column per quantity, `autoMask`, `prType`, and the plan the row was started with (`planWeightKg` … `planRpe`, `planAutoMask`; all empty for a row with no plan). |
+| `routines`, `routine_exercises`, `routine_sets` | Saved routines: ordered exercises, each with 1 to 20 sets, each set with optional planned values (the same quantities and `autoMask` as a workout set). |
 | `settings` | Key-value settings and small persistent state. Keys are in `SettingsKeys`. |
 
 Rules:
@@ -45,7 +45,9 @@ Rules:
 - Quantities are SI: `weightKg`, `distanceM`, `durationS`, `speedMps` (Speed and Pace share it), plus `reps`, `inclinePct`, `rpe`. Times are epoch milliseconds.
 - A set stores every quantity it ever had, whether or not the exercise still shows that column. Removing a column never deletes data.
 - `autoMask` marks which of distance, duration and speed were auto-calculated rather than typed (`AutoCalc` in `core`; applied in `WorkoutRepository.setField`, on tick-fill and when an exercise's columns change). `prType` names the personal record a set holds; `RecordsUpdater` recomputes it for the affected exercises inside every write that can change a record (tick, edit, delete, finish). A backup import restores `prType` as stored.
-- Deleting a workout cascades to its cards and sets. An exercise used in any workout cannot be deleted (RESTRICT). Deleting an exercise removes it from routines (CASCADE).
+- A routine set, like a workout set, keeps every quantity it was ever given. Planned values are read in the exercise's current columns only (`AutoCalc.restrictTo`); a removed column's values stay stored and come back with the column (PRD 4.10).
+- A plan is never a logged value: History, graphs, records and the summary read only the value columns of done sets. The `plan*` columns of `sets` are read only to build placeholders.
+- Deleting a workout cascades to its cards and sets. Deleting a routine cascades to its exercises and their sets. An exercise used in any workout cannot be deleted (RESTRICT). Deleting an exercise removes it from routines (CASCADE).
 - Journal mode is TRUNCATE with `synchronous = FULL`: every commit is on disk before it returns (decision 0003).
 - Schema changes: bump `SetlistDatabase.VERSION`, add a `Migration` to `Migrations.ALL`, add a case to `MigrationTest`, commit the new `app/schemas/.../N.json`. Destructive fallback is never configured.
 - The built-in exercise library is inserted once at first start by `ExerciseRepository.seedBuiltInsIfNeeded()`.
@@ -56,12 +58,32 @@ Screens talk only to repositories, obtained from `AppContainer`:
 
 - `WorkoutRepository`: the active workout, a workout with its cards and sets (`observeWorkout`, `getWorkout`, with placeholders from the last time), finished workouts, and every workout write: start (empty, from a routine, repeating a past workout), add, remove and move cards, add and delete sets, `setField` (through `AutoCalc`), `setDone` (tick-fill), notes, rename, times, finish, delete.
 - `ExerciseRepository`: the library (search, category filter, recents), create, rename, category, columns, rest time, archive, delete, seeding.
-- `RoutineRepository`: routines with their exercises; create, update, duplicate, delete, create from a workout.
+- `RoutineRepository`: routines with their exercises, sets and planned values; create, update, duplicate, delete, create from a workout. See "Routines and planned values" below.
 - `ProgressRepository`: weekly totals, logged exercises with a trend, one exercise's history. Collect its flows only while the screen is visible.
-- `BackupRepository`: `export(out)` and all-or-nothing `import(input)` of one JSON file (format in decision 0009; the frozen version 1 sample is `app/src/androidTest/assets/backup/setlist-backup-v1.json`). Import runs through `writes.run { }` with no workout screen open.
+- `BackupRepository`: `export(out)` and all-or-nothing `import(input)` of one JSON file (format in decisions 0009 and 0016, now version 2). `BackupUpgrade` brings an older file up to the current format in memory before the checks. The frozen samples `setlist-backup-v1.json` and `setlist-backup-v2.json` in `app/src/androidTest/assets/backup/` are never edited. Import runs through `writes.run { }` with no workout screen open.
 - `SettingsRepository`: units, default rest, switches, and small persistent state, as typed accessors over the key-value table. Keys in `DEVICE_LOCAL_KEYS` describe this phone only and are left out of backups (decision 0012).
 
 Reads are `Flow`s from Room and update on their own after any write.
+
+### Routines and planned values
+
+The models (`data/model/RoutineModels.kt`):
+
+```kotlin
+data class RoutineSet(val id: Long = 0, val values: SetValues = SetValues.EMPTY, val autoMask: Int = 0)
+data class RoutineExercise(exerciseId, name, category, columns: List<FieldType>, sets: List<RoutineSet>)  // setCount = sets.size
+data class Routine(id, name, exercises)                      // Routine.MIN_SETS = 1, Routine.MAX_SETS = 20
+data class RoutineEntry(exerciseId: Long, sets: List<RoutineSet>)   // also RoutineEntry(exerciseId, setCount): empty sets
+```
+
+- `RoutineSet.values` are SI and every one is optional. `autoMask` marks which of distance, duration and speed were calculated, as on a workout set: `AutoCalc.isAuto(autoMask, field)`.
+- `routines` (Flow) and `get(id)` return each exercise with its current `columns` and its sets in order, never empty. `values` holds only fields among `columns` (a Pace column shows `speedMps`).
+- `create(name, entries)` and `update(id, name, entries)` take the sets as given: an entry with no sets is stored with one empty set, sets beyond the 20th are left out, and the calculated third value is brought in step with the typed two.
+- A screen that edits a routine keeps each `RoutineSet.id` it read and passes it back to `update`. That is what keeps the planned values of removed columns. A new row has id 0.
+- Editing planned values in a draft uses the same pure function as a workout: `AutoCalc.applyEdit(values, autoMask, columns, field, newValue)` returns the row's new values and mask.
+- `duplicate(id)` copies every set with everything it stores. `createFromWorkout` saves exercises and set counts with every planned value empty.
+
+A workout's copy of the plan lives on its set rows (`SetEntity.planWeightKg` … `planAutoMask`). Screens do not see it directly: it reaches them as `WorkoutSet.placeholder`.
 
 ## Writes
 
