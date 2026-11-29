@@ -364,12 +364,13 @@ class SettingsTest {
     fun importOfANewerVersionReportsItAndChangesNothing() {
         logWorkout("Push")
         val vm = newViewModel()
-        val good = file("v1.json")
+        val good = file("current.json")
         export(vm, good)
         val text = good.readText()
-        assertTrue(text.contains("\"version\":1,"))
-        val newer = file("v2.json")
-        newer.writeText(text.replace("\"version\":1,", "\"version\":2,"))
+        val current = app.setlist.data.BackupRepository.VERSION
+        assertTrue(text.contains("\"version\":$current,"))
+        val newer = file("newer.json")
+        newer.writeText(text.replace("\"version\":$current,", "\"version\":${current + 1},"))
         val before = dump()
         vm.importFrom(uri(newer))
         assertEquals(
