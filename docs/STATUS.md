@@ -1,4 +1,4 @@
-M7 IN PROGRESS. Version 1.0 (M0 to M6) is finished and released. M7 (planned values in routines, PRD section 4.10): the storage (SAN-194), the workout placeholders (SAN-195) and the routine editor (SAN-196) are merged; the routine's sheet on Home (SAN-197) has passed review and is in its final test run; the release is last (SAN-198, branch `san-198-release`). When M7 is merged, replace this paragraph with DONE.
+M7 IN PROGRESS. Version 1.0 (M0 to M6) is finished and released. M7 (planned values in routines, PRD section 4.10): the storage (SAN-194), the workout placeholders (SAN-195), the routine editor (SAN-196) and the routine's sheet on Home (SAN-197) are merged, so the feature is complete on `main`. Left: SAN-198 (branch `san-198-release`): the end-to-end, force-stop, upgrade and performance checks, the docs, and the signed release. When M7 is merged, replace this paragraph with DONE.
 
 # Status
 
@@ -11,8 +11,8 @@ From the user's first feedback (2026-11-28): set a routine's reps, speed and so 
 | SAN-194 | `data` (lead: schema) | Routines store a planned value for every set; database version 2 with a migration; backup format version 2 | Done (merge aa1d596, 2026-11-29) |
 | SAN-195 | `data` | Starting a routine shows its planned values as placeholders; one tap logs a planned set | Done (merge 2524426, 2026-11-29) |
 | SAN-196 | `ui` | Routine editor: a set table per exercise | Done (merge 96b1481, 2026-11-29) |
-| SAN-197 | `ui` | Home: the routine's sheet lists planned values, with Edit beside Start | Review passed; full test run on the rebased branch |
-| SAN-198 | `app` (lead) | End-to-end check, upgrade over 1.0, docs, signed release | Blocked by SAN-195, SAN-196, SAN-197 |
+| SAN-197 | `ui` | Home: the routine's sheet lists planned values, with Edit beside Start | Done (merge eb344ca, 2026-11-29) |
+| SAN-198 | `app` (lead) | End-to-end check, upgrade over 1.0, docs, signed release | In progress |
 
 Left for SAN-198 from the reviews of SAN-195: the doc comment of `WorkoutRepository.startFromRoutine` still says "setCount empty rows"; `Mappers.kt` sorts the columns once per set instead of once per card; `docs/ARCHITECTURE.md` should say that ticked rows of finished workouts keep their plan columns and nothing reads them.
 
