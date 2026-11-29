@@ -71,7 +71,7 @@ Bottom navigation with four tabs: **Home**, **History**, **Progress**, **Setting
 ### 4.2 Home
 
 - A large primary button, **Start workout**, which starts an empty timed workout immediately.
-- Below it, the list of saved routines. Tapping a routine shows its exercises and a **Start** button that starts a timed workout pre-filled with that routine.
+- Below it, the list of saved routines. Tapping a routine shows its exercises, every set with its planned values (section 4.10), an **Edit** button that opens the routine editor and a **Start** button that starts a timed workout pre-filled with that routine.
 - A **New routine** action and, per routine, edit, duplicate and delete (delete asks for confirmation).
 - The weekly streak (section 4.8) and a one-line summary of the last workout.
 - If a workout is already active, the primary button reads **Resume workout** instead. Only one workout can be active at a time.
@@ -84,7 +84,7 @@ Bottom navigation with four tabs: **Home**, **History**, **Progress**, **Setting
 - **Add exercise.** Opens the exercise picker (section 4.4). Exercises appear as cards in the order added and can be reordered by drag, or removed (confirmation if the card has any completed sets).
 - **Sets.** Each exercise card is a table: one row per set, one column per field configured for that exercise (section 4.5), plus a set number and a done checkbox.
   - **Add set** appends a row.
-  - Empty fields show the value from the same set number of the most recent finished workout containing that exercise, as greyed placeholder text.
+  - Empty fields show greyed placeholder text: the value planned for that set in the routine the workout was started from, if there is one (section 4.10), otherwise the value from the same set number of the most recent finished workout containing that exercise.
   - Ticking the checkbox on a row with empty fields fills them from the placeholders. If a field has no placeholder and no value, it stays empty.
   - A row with no values and no placeholders cannot be ticked.
   - Ticked rows can be unticked and edited. Rows are deleted by swiping left.
@@ -130,7 +130,7 @@ Rules:
 
 - A reverse-chronological list of finished workouts grouped by month, each showing name, date, duration, number of exercises and number of personal records.
 - Tapping a workout opens its detail: every exercise, every set, notes and totals.
-- From the detail view he can edit anything (name, start and end time, sets, notes), delete the workout (confirmation), **Save as routine**, or **Repeat workout**, which starts a new workout with the same exercises and set counts.
+- From the detail view he can edit anything (name, start and end time, sets, notes), delete the workout (confirmation), **Save as routine** (the exercises and set counts, with no planned values; section 4.10), or **Repeat workout**, which starts a new workout with the same exercises and set counts.
 - Editing or deleting a past workout recalculates personal records and graphs.
 
 ### 4.7 Progress (graphs)
@@ -172,6 +172,25 @@ Kept small on purpose. None of it may add a tap to logging a set.
 - **Export backup:** writes every piece of app data to one versioned JSON file through the system file picker.
 - **Import backup:** reads such a file and replaces all current data after a confirmation that states this. Import is all-or-nothing: an invalid or newer-version file changes nothing and shows an error.
 - About: app version.
+
+### 4.10 Planned values in routines
+
+Added from the user's first feedback: he wants to set a routine's reps, speed and so on before the workout, so that during the workout he only ticks sets.
+
+- **What a routine holds.** A name and an ordered list of exercises. Each exercise has 1 to 20 sets, and each set can hold a planned value for each of that exercise's columns. Every planned value is optional.
+- **Routine editor.** Each exercise is a card with the same table as on the workout screen, without the done checkbox: one row per set, one column per field of that exercise.
+  - Fields use the same units, entry formats and keypads as in a workout (section 4.5), and the same auto-calculation, with calculated values in italics.
+  - **Add set** appends a row that copies the planned values of the row above. A row can be removed while more than one is left. A new exercise starts with three empty rows.
+  - Nothing is stored until **Save**. Leaving with unsaved changes asks first.
+- **Starting.** The workout takes a copy of the routine's plan when it starts. Editing or deleting the routine afterwards does not change a workout already in progress.
+- **In the workout.** A planned value is shown as its field's greyed placeholder, ahead of the value from last time. A field with no planned value shows the value from last time, as before.
+  - Ticking a row fills it from its placeholders (section 4.3), so a planned set is logged with one tap. Any field can still be typed over.
+  - Distance, Duration and Speed (or Pace) are taken together. When the routine plans any of them for a set, last time's values are not used for the others in that set. When it plans two of them, the third is calculated.
+  - A set added during the workout has no plan and shows the values from last time.
+  - A planned value is not a logged value. Rows that are not ticked are discarded on finish as before, and plans never appear in History, graphs or records.
+- **Columns and units.** Planned values are stored in SI units and follow the unit settings. When a column is removed from an exercise, its planned values are kept but not shown or used; they come back if the column is added again.
+- **Other ways to make a routine.** Duplicate copies the planned values. **Save as routine** (section 4.6) saves the exercises and set counts with every planned value empty, so that routine keeps following last time's values until he plans something. **Repeat workout** is unchanged.
+- **Existing data.** Routines made before this change keep their exercises and set counts and have no planned values. Backup files exported before this change still import; new backup files include planned values.
 
 ## 5. Quality bar
 
@@ -246,6 +265,20 @@ Each item is an acceptance criterion the agent can verify by running the app on 
 - [ ] App icon and name in place.
 - [ ] The merged manifest contains no `INTERNET` permission (automated check).
 - [ ] `README.md` explains, for a non-developer, how to build the APK and install it on a Pixel by USB and by sending the file to the phone.
+- [ ] Full test suite passes on main; `docs/STATUS.md` begins with DONE.
+
+### M7: Planned values in routines
+
+Section 4.10. Built on top of the released version 1.0.
+
+- [ ] Each set of a routine can hold a planned value for each of its exercise's columns. Routines from version 1.0 keep their exercises and set counts through the update (migration test).
+- [ ] The routine editor shows a set table per exercise: add a set (copying the row above), remove a set, and type planned values with the formats, units and auto-calculation of a workout. The draft survives rotation and process death.
+- [ ] A routine's sheet on Home lists every set with its planned values and has Edit beside Start.
+- [ ] Starting a routine shows its planned values as placeholders ahead of last time's values, with the Distance, Duration and Speed rule in 4.10. Ticking a planned set logs it with one tap.
+- [ ] A workout in progress keeps its plan when the routine is edited or deleted, and after the app is force-stopped.
+- [ ] Duplicate copies planned values; Save as routine leaves them empty; a removed column's planned values are kept and unused.
+- [ ] Export then import restores planned values (automated test), and the frozen version 1 backup file still imports.
+- [ ] A new signed release installs over version 1.0 on the emulator with routines, finished workouts and a workout in progress intact.
 - [ ] Full test suite passes on main; `docs/STATUS.md` begins with DONE.
 
 ## 7. Owner-only items

@@ -1,8 +1,29 @@
-DONE
-
-Every milestone checklist item in `docs/PRD.md` (M0 to M6) that an agent can do is merged to `main` through the merge gate, and the full test suite passes on `main` (2026-11-28, commit f3dea2d: unit tests, lint, the no-INTERNET check and 420 emulator tests, 0 failures).
+M7 NOT STARTED. Version 1.0 (M0 to M6) is finished and released; M7 (planned values in routines, PRD section 4.10) is specified and has issues, and no code for it exists yet. When M7 is merged, replace this paragraph with DONE.
 
 # Status
+
+## Current milestone: M7, planned values in routines
+
+From the user's first feedback (2026-11-28): set a routine's reps, speed and so on before the workout, so that during it he only ticks sets. PRD sections 4.10, 4.2, 4.3 and 4.6 were changed first; the checklist is PRD section 6, M7.
+
+| Issue | Module | What | Blocked by |
+| --- | --- | --- | --- |
+| SAN-194 | `data` (lead: schema) | Routines store a planned value for every set; database version 2 with a migration; backup format version 2 | none |
+| SAN-195 | `data` | Starting a routine shows its planned values as placeholders; one tap logs a planned set | SAN-194 |
+| SAN-196 | `ui` | Routine editor: a set table per exercise | SAN-194 |
+| SAN-197 | `ui` | Home: the routine's sheet lists planned values, with Edit beside Start | SAN-194 |
+| SAN-198 | `app` (lead) | End-to-end check, upgrade over 1.0, docs, signed release | SAN-195, SAN-196, SAN-197 |
+
+Product choices made when the PRD was changed (the lead logs them as a decision with SAN-194):
+
+- A planned value is a placeholder in the workout, ahead of last time's value; it is not a logged value until the set is ticked.
+- The workout takes a copy of the plan at the start; editing the routine later does not touch a workout in progress.
+- Save as routine leaves planned values empty, so routines made that way keep following last time's values, as in 1.0.
+- Not included: offering to write a finished workout's values back into its routine. A planned value stays as typed until he edits the routine.
+
+## Version 1.0 (M0 to M6)
+
+Every milestone checklist item in `docs/PRD.md` (M0 to M6) that an agent can do is merged to `main` through the merge gate, and the full test suite passes on `main` (2026-11-28, commit f3dea2d: unit tests, lint, the no-INTERNET check and 420 emulator tests, 0 failures).
 
 ## What was built
 
@@ -64,7 +85,7 @@ None.
 
 ## Tracker
 
-Linear project "BetterHevy" (team SAN): https://linear.app/sandyyin/project/betterhevy-7ddf3ccaa41d. Milestones M0 to M6; every issue is Done with its merge commit, and UI issues carry the steps run by hand and screenshots.
+Linear project "BetterHevy" (team SAN): https://linear.app/sandyyin/project/betterhevy-7ddf3ccaa41d. Milestones M0 to M7. Every M0 to M6 issue is Done with its merge commit, and UI issues carry the steps run by hand and screenshots. M7 has SAN-194 to SAN-198, all Todo.
 
 ## Machine state
 
