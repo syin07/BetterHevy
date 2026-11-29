@@ -5,7 +5,8 @@
     scripts/make-large-backup.py base.json out.json [workouts] [sets-per-workout]
 
 `base.json` is a backup exported by the app (Settings, Export backup) from a fresh
-install, so the exercise ids and columns are the app's own. The result keeps the
+install, so the exercise ids and columns are the app's own. The result has the base's
+format version (1 from release 1.0, 2 since planned values in routines). The result keeps the
 base's exercises, routines and settings and replaces its workouts with generated
 ones: one every 36 hours ending yesterday, four exercises each (three lifts and a
 run), values that drift upwards so graphs have a shape. Import it with Settings,
@@ -19,6 +20,9 @@ import time
 
 LIFTS = ["Bench Press", "Squat", "Deadlift", "Overhead Press", "Barbell Row", "Lat Pulldown"]
 RUN = "Running"
+PLAN_COLUMNS = [
+    "planWeightKg", "planReps", "planDistanceM", "planDurationS", "planSpeedMps", "planInclinePct", "planRpe",
+]
 
 
 def main():
@@ -29,6 +33,9 @@ def main():
     sets_per_workout = int(sys.argv[4]) if len(sys.argv) > 4 else 40
     per_exercise = sets_per_workout // 4
 
+    version = base.get("version")
+    if version not in (1, 2):
+        sys.exit(f"The base backup is format version {version}; this script writes versions 1 and 2.")
     tables = base["tables"]
     ids = {row["name"]: row["id"] for row in tables["exercises"]}
     missing = [name for name in LIFTS + [RUN] if name not in ids]
@@ -64,6 +71,9 @@ def main():
                     "weightKg": None, "reps": None, "distanceM": None, "durationS": None,
                     "speedMps": None, "inclinePct": None, "rpe": None, "autoMask": 0, "prType": None,
                 }
+                if version >= 2:
+                    # Format version 2: a set carries the plan it was started with. These have none.
+                    row.update({column: None for column in PLAN_COLUMNS}, planAutoMask=0)
                 if name == RUN:
                     distance = round(rng.uniform(400, 1600), 0)
                     duration = round(distance / (2.4 + progress * 0.8 + rng.uniform(-0.1, 0.1)), 0)

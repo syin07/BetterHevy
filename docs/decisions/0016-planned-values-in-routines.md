@@ -24,6 +24,7 @@ Storage (one schema change for the whole milestone, database version 2):
 Rules:
 
 - **Removed columns.** Like a workout set, a routine set keeps every quantity it was ever given. A routine is read in its exercises' current columns: `AutoCalc.restrictTo` leaves out the other fields and re-derives the calculated third value from what is left, so a hidden value is neither shown nor used. On save, a set passed back with its row id keeps what that row holds for fields that are not columns now (`AutoCalc.withHidden`). The values return when the column is added again. Duplicate copies the stored rows, hidden values included.
+- **A typed value stays typed.** If distance and duration are typed for a set while a typed planned speed is hidden, the row then stores three typed values, and when the Speed column returns all three are shown as typed and nothing is recalculated. A workout set behaves the same way; it is the rule "a typed value always wins" and is left as it is.
 - **Calculated values.** A planned third of distance, duration and speed is stored with its `autoMask` bit, the same way as on a workout set, so the editor shows it in italics and a typed value always wins.
 - **A plan is never read as a logged value.** History, graphs, records and the summary read only the value columns of done sets; the plan columns are read only to build placeholders.
 - **Limits.** 1 to 20 sets per exercise, enforced where routines are written and tolerated where they are read (a stored exercise with no rows reads as one empty set).
