@@ -78,7 +78,7 @@ internal fun RoutineExerciseCard(
                 IconButton(
                     onClick = { onMove(-1) },
                     enabled = index > 0,
-                    modifier = Modifier.testTag(TestTags.editorUp(index)),
+                    modifier = Modifier.size(48.dp).testTag(TestTags.editorUp(index)),
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_expand_more),
@@ -89,11 +89,11 @@ internal fun RoutineExerciseCard(
                 IconButton(
                     onClick = { onMove(1) },
                     enabled = index < count - 1,
-                    modifier = Modifier.testTag(TestTags.editorDown(index)),
+                    modifier = Modifier.size(48.dp).testTag(TestTags.editorDown(index)),
                 ) {
                     Icon(painterResource(R.drawable.ic_expand_more), contentDescription = "Move ${exercise.name} down")
                 }
-                IconButton(onClick = onRemove, modifier = Modifier.testTag(TestTags.editorRemove(index))) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(48.dp).testTag(TestTags.editorRemove(index))) {
                     Icon(painterResource(R.drawable.ic_delete), contentDescription = "Remove ${exercise.name}")
                 }
             }
