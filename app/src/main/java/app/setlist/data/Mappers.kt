@@ -1,6 +1,8 @@
 package app.setlist.data
 
 import app.setlist.core.AutoCalc
+import app.setlist.core.FieldType
+import app.setlist.core.Placeholders
 import app.setlist.core.SetValues
 import app.setlist.data.db.ExerciseWithColumns
 import app.setlist.data.db.RoutineSetEntity
@@ -48,6 +50,30 @@ internal fun SetEntity.values() = SetValues(
     rpe = rpe,
 )
 
+/** The row's stored plan: values and which of them were calculated. */
+internal fun SetEntity.planResult() = AutoCalc.Result(
+    SetValues(
+        weightKg = planWeightKg,
+        reps = planReps,
+        distanceM = planDistanceM,
+        durationS = planDurationS,
+        speedMps = planSpeedMps,
+        inclinePct = planInclinePct,
+        rpe = planRpe,
+    ),
+    planAutoMask,
+)
+
+/** The row as last time's row: values and mask. */
+internal fun SetEntity.result() = AutoCalc.Result(values(), autoMask)
+
+/**
+ * The placeholder of an active row: its plan merged with [last] (the same-numbered row of
+ * the previous finished workout, or null). Used both to show it and to fill it on a tick.
+ */
+internal fun SetEntity.placeholderResult(last: SetEntity?, columns: List<FieldType>): AutoCalc.Result? =
+    Placeholders.merge(planResult(), last?.result(), columns)
+
 internal fun SetEntity.toModel(placeholder: SetValues? = null) = WorkoutSet(
     id = id,
     position = position,
@@ -58,21 +84,24 @@ internal fun SetEntity.toModel(placeholder: SetValues? = null) = WorkoutSet(
     placeholder = placeholder,
 )
 
-internal fun WorkoutExerciseWithSets.toModel(placeholders: List<SetValues>? = null) = WorkoutExercise(
+internal fun WorkoutExerciseWithSets.toModel(previous: List<SetEntity>? = null) = WorkoutExercise(
     id = workoutExercise.id,
     exerciseId = workoutExercise.exerciseId,
     name = exercise.name,
     position = workoutExercise.position,
     note = workoutExercise.note,
     columns = columns.sortedBy { it.position }.map { it.field },
-    sets = sets.sortedBy { it.position }.mapIndexed { i, s -> s.toModel(placeholders?.getOrNull(i)) },
+    sets = sets.sortedWith(compareBy({ it.position }, { it.id })).mapIndexed { i, s ->
+        val cols = columns.sortedBy { it.position }.map { it.field }
+        s.toModel(if (previous == null) null else s.placeholderResult(previous.getOrNull(i), cols)?.values)
+    },
 )
 
-/** [placeholders] maps exerciseId to the previous workout's set values in order; null for none. */
-internal fun WorkoutWithExercises.toModel(placeholders: Map<Long, List<SetValues>>? = null) = WorkoutDetail(
+/** [previous] maps exerciseId to the previous workout's sets in order; null for a finished workout (no placeholders). */
+internal fun WorkoutWithExercises.toModel(previous: Map<Long, List<SetEntity>>? = null) = WorkoutDetail(
     workout = workout.toModel(),
     exercises = exercises.sortedBy { it.workoutExercise.position }
-        .map { it.toModel(placeholders?.get(it.workoutExercise.exerciseId)) },
+        .map { it.toModel(previous?.let { m -> m[it.workoutExercise.exerciseId] ?: emptyList() }) },
 )
 
 internal fun WorkoutSummaryRow.toModel() = WorkoutSummary(
