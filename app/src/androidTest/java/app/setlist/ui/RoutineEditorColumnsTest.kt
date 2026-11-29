@@ -40,7 +40,10 @@ import app.setlist.TestSupport
 import app.setlist.core.FieldType
 import app.setlist.core.SetValues
 import app.setlist.core.UnitPrefs
+import androidx.lifecycle.SavedStateHandle
 import app.setlist.data.model.Routine
+import app.setlist.ui.routines.EditorState
+import app.setlist.ui.routines.RoutineEditorViewModel
 import app.setlist.data.model.RoutineEntry
 import app.setlist.data.model.RoutineSet
 import app.setlist.ui.common.TestTags
@@ -48,7 +51,7 @@ import app.setlist.ui.routines.DraftExercise
 import app.setlist.ui.routines.DraftSet
 import app.setlist.ui.routines.RoutineExerciseCard
 import app.setlist.ui.theme.SetlistTheme
-import app.setlist.ui.workout.EditColumnsDialog
+import app.setlist.ui.workout.EditColumnsContent
 import app.setlist.waitForTag
 import app.setlist.waitUntilGone
 import kotlinx.coroutines.CompletableDeferred
@@ -70,7 +73,7 @@ class RoutineEditorColumnsTest {
 
     private val container get() = TestSupport.app.container
 
-    private val note = "Changes this exercise everywhere, right away. It does not wait for the routine's Save."
+    private val note = "Applies to this exercise everywhere right away, without waiting for the routine's Save."
 
     @Before
     fun setUp() {
@@ -452,12 +455,15 @@ class RoutineEditorColumnsTest {
             scrollTo(TestTags.editorEditColumns(0))
             compose.onNodeWithTag(TestTags.editorEditColumns(0)).assertIsEnabled()
             val gate = CompletableDeferred<Unit>()
-            container.writes.post { gate.await() }
-            compose.onNodeWithTag(TestTags.EDITOR_SAVE).performClick()
-            compose.waitUntil(5_000) {
-                runCatching { compose.onNodeWithTag(TestTags.editorEditColumns(0)).assertIsNotEnabled() }.isSuccess
+            try {
+                container.writes.post { gate.await() }
+                compose.onNodeWithTag(TestTags.EDITOR_SAVE).performClick()
+                compose.waitUntil(5_000) {
+                    runCatching { compose.onNodeWithTag(TestTags.editorEditColumns(0)).assertIsNotEnabled() }.isSuccess
+                }
+            } finally {
+                gate.complete(Unit)
             }
-            gate.complete(Unit)
             compose.waitForTag(TestTags.routineCard("Push"))
         }
     }
@@ -485,6 +491,133 @@ class RoutineEditorColumnsTest {
             assertEquals(listOf(FieldType.WEIGHT, FieldType.RPE), storedColumns("Bench Press"))
             leaveWithoutAsking()
         }
+    }
+
+    @Test
+    fun theColumnChangeReachesOtherRoutinesAndAWorkoutInProgressWithoutTheRoutinesSave() {
+        seed("Push", "Bench Press" to listOf(plan(100.0, 5)))
+        val pull = seed("Pull", "Bench Press" to listOf(plan(50.0, 8)))
+        launch {
+            openEdit("Push")
+            waitForText(0, 0, FieldType.WEIGHT, "100")
+            val workout = runBlocking {
+                container.writes.run {
+                    val w = container.workouts.startWorkout("Now")
+                    container.workouts.addExercise(w, exerciseId("Bench Press"))
+                    w
+                }
+            }
+            changeColumns(0, "WEIGHT") { add("RPE") }
+            waitForHeader(0, "RPE")
+            val expected = listOf(FieldType.WEIGHT, FieldType.REPS, FieldType.RPE)
+            assertEquals(expected, stored(pull).exercises.single().columns)
+            assertEquals(expected, runBlocking { container.workouts.getWorkout(workout)!!.exercises.single().columns })
+            leaveWithoutAsking()
+        }
+    }
+
+    // ---- Pending column change (B1) ----
+
+    private fun newViewModel(routineId: Long): RoutineEditorViewModel {
+        var vm: RoutineEditorViewModel? = null
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            vm = RoutineEditorViewModel(
+                routineId, container.routines, container.exercises, container.writes, SavedStateHandle(),
+            )
+        }
+        return vm!!
+    }
+
+    private fun ready(vm: RoutineEditorViewModel) = vm.state.value as? EditorState.Ready
+
+    private fun await(what: String, ok: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            if (ok()) return
+            Thread.sleep(20)
+        }
+        throw AssertionError("timed out waiting for $what")
+    }
+
+    @Test
+    fun aSaveAndAnotherDialogWaitForTheColumnRefreshSoAStoredValueIsNotOverwritten() {
+        val id = seed("Push", "Bench Press" to listOf(plan(100.0, 5)))
+        setColumns("Bench Press", listOf(FieldType.REPS)) // the stored 100 is hidden now
+        val vm = newViewModel(id)
+        await("the draft") { ready(vm)?.draft?.exercises?.size == 1 }
+        val key = ready(vm)!!.draft.exercises.single().key
+        val gate = CompletableDeferred<Unit>()
+        try {
+            container.writes.post { gate.await() }
+            vm.setColumns(key, listOf(FieldType.REPS, FieldType.WEIGHT))
+            assertTrue(ready(vm)!!.columnsPending)
+            var saved = false
+            vm.save { saved = true }
+            vm.setColumns(key, listOf(FieldType.REPS)) // would revert the change just made
+            Thread.sleep(300)
+            assertFalse("save ran while the change was pending", saved)
+            assertFalse(ready(vm)!!.saving)
+            assertEquals(listOf(FieldType.REPS), ready(vm)!!.draft.exercises.single().columns)
+        } finally {
+            gate.complete(Unit)
+        }
+        await("the refresh") {
+            val r = ready(vm)
+            r != null && !r.columnsPending && r.draft.exercises.single().sets.single().values.weightKg == 100.0
+        }
+        assertEquals(listOf(FieldType.REPS, FieldType.WEIGHT), storedColumns("Bench Press"))
+        var saved = false
+        vm.save { saved = true }
+        await("the save") { saved }
+        assertEquals(100.0, stored(id).exercises.single().sets.single().values.weightKg!!, 0.001)
+    }
+
+    @Test
+    fun aFailedColumnWriteDoesNotLeaveSaveDisabled() {
+        val id = seed("Push", "Bench Press" to listOf(plan(100.0, 5)))
+        val vm = newViewModel(id)
+        await("the draft") { ready(vm)?.draft?.exercises?.size == 1 }
+        val key = ready(vm)!!.draft.exercises.single().key
+        // Six columns: the repository refuses them, so the write fails and `then` never runs.
+        vm.setColumns(key, FieldType.entries.take(6))
+        await("the failed write to be over") { ready(vm)?.columnsPending == false }
+        assertEquals(listOf(FieldType.WEIGHT, FieldType.REPS), storedColumns("Bench Press"))
+        var saved = false
+        vm.save { saved = true }
+        await("the save") { saved }
+    }
+
+    @Test
+    fun saveAndEditColumnsAreDisabledWhileAColumnChangeIsBeingStoredAndTheStoredValueSurvives() {
+        val id = seed("Push", "Bench Press" to listOf(plan(100.0, 5)))
+        setColumns("Bench Press", listOf(FieldType.REPS))
+        launch {
+            openEdit("Push")
+            waitForText(0, 0, FieldType.REPS, "5")
+            val gate = CompletableDeferred<Unit>()
+            try {
+                container.writes.post { gate.await() }
+                changeColumns(0, "REPS") { add("WEIGHT") }
+                compose.onNodeWithTag(TestTags.EDITOR_SAVE).assertIsNotEnabled()
+                scrollTo(TestTags.editorEditColumns(0))
+                compose.onNodeWithTag(TestTags.editorEditColumns(0)).assertIsNotEnabled()
+                // Typing stays possible.
+                type(0, 0, FieldType.REPS, "6")
+            } finally {
+                gate.complete(Unit)
+            }
+            compose.waitUntil(5_000) {
+                runCatching { compose.onNodeWithTag(TestTags.EDITOR_SAVE).assertIsEnabled() }.isSuccess
+            }
+            scrollTo(TestTags.editorEditColumns(0))
+            compose.onNodeWithTag(TestTags.editorEditColumns(0)).assertIsEnabled()
+            waitForText(0, 0, FieldType.WEIGHT, "100")
+            waitForText(0, 0, FieldType.REPS, "6")
+            save("Push")
+        }
+        val set = stored(id).exercises.single().sets.single()
+        assertEquals(100.0, set.values.weightKg!!, 0.001)
+        assertEquals(6, set.values.reps)
     }
 
     // ---- Layout ----
@@ -526,10 +659,11 @@ class RoutineEditorColumnsTest {
                                 )
                             }
                         }
-                        EditColumnsDialog(
-                            exerciseName = "Treadmill run with a long name",
-                            columns = fiveColumns, onSave = {}, onCancel = {}, note = note,
-                        )
+                        // The dialog's content at the narrowest a phone's dialog leaves it
+                        // (360 dp wide, 24 dp margins and 24 dp dialog padding on each side).
+                        Box(Modifier.width(264.dp).testTag("dialogContent")) {
+                            EditColumnsContent(columns = fiveColumns.take(4), onChange = {}, note = note)
+                        }
                     }
                 }
             }
@@ -567,13 +701,19 @@ class RoutineEditorColumnsTest {
         compose.onNodeWithText(note).assertIsDisplayed()
         val noteNode = compose.onNodeWithText(note).fetchSemanticsNode()
         val noteLayout = layoutOf(noteNode)
+        assertEquals("the test must run at 130% font", 1.3f, noteLayout.layoutInput.density.fontScale, 0.001f)
+        val content = compose.onNodeWithTag("dialogContent").fetchSemanticsNode().boundsInRoot
+        within(content, noteNode.boundsInRoot)
+        assertTrue("the note's last line is outside the content", noteNode.boundsInRoot.bottom <= content.bottom + 0.5f)
         assertFalse("the note is clipped", noteLayout.didOverflowHeight || noteLayout.didOverflowWidth)
         assertTrue(
             "the note is cut: ${noteNode.boundsInRoot} for ${noteLayout.size}",
             noteNode.boundsInRoot.height >= noteLayout.size.height - 1f,
         )
-        compose.onNodeWithTag(TestTags.CONFIRM).assertIsDisplayed()
-        compose.onNodeWithTag(TestTags.DISMISS).assertIsDisplayed()
+        // Four columns offer two rows of chips: the last chip is whole without scrolling.
+        compose.onNodeWithTag(TestTags.columnAdd("RPE")).assertIsDisplayed()
+        val chip = compose.onNodeWithTag(TestTags.columnAdd("RPE")).fetchSemanticsNode().boundsInRoot
+        assertTrue("the last chip is cut: $chip in $content", chip.bottom <= content.bottom + 0.5f)
         scenario.close()
     }
 }

@@ -158,8 +158,9 @@ class RoutineRepository(
     /**
      * What to store for [set]: its values for the exercise's [columns] (with the calculated
      * third value in step), and for every other field the value the set itself carries (typed
-     * in the editor before its column was removed), else what [stored] holds. A hidden value
-     * cannot be cleared in the editor, so "carried if present, else stored" is right.
+     * in the editor before its column was removed), else what [stored] holds. A value that was
+     * cleared in its cell before the column was hidden is not recorded as cleared (the set
+     * carries nothing), so the stored value stays.
      */
     private fun toStore(set: RoutineSet, columns: List<FieldType>, stored: RoutineSetEntity?): AutoCalc.Result {
         val usable = set.values.usable()

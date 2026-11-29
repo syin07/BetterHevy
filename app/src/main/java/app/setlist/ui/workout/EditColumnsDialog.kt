@@ -37,20 +37,7 @@ internal fun EditColumnsDialog(
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Columns for $exerciseName") },
-        text = {
-            if (note == null) {
-                ColumnsEditor(
-                    columns = draft,
-                    onChange = { draftNames = it.map { f -> f.name } },
-                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                )
-            } else {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text(note, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 12.dp))
-                    ColumnsEditor(columns = draft, onChange = { draftNames = it.map { f -> f.name } })
-                }
-            }
-        },
+        text = { EditColumnsContent(draft, { draftNames = it.map { f -> f.name } }, note) },
         confirmButton = {
             TextButton(onClick = { onSave(draft) }, modifier = Modifier.testTag(TestTags.CONFIRM)) { Text("Save") }
         },
@@ -58,4 +45,26 @@ internal fun EditColumnsDialog(
             TextButton(onClick = onCancel, modifier = Modifier.testTag(TestTags.DISMISS)) { Text("Cancel") }
         },
     )
+}
+
+/** The dialog's scrolling content, apart from its window so a test can measure it at any font scale. */
+@Composable
+internal fun EditColumnsContent(columns: List<FieldType>, onChange: (List<FieldType>) -> Unit, note: String?) {
+    if (note == null) {
+        ColumnsEditor(
+            columns = columns,
+            onChange = onChange,
+            modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+        )
+    } else {
+        // The note stays put; only the list scrolls, so the note and the buttons are always visible.
+        Column {
+            Text(note, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 12.dp))
+            ColumnsEditor(
+                columns = columns,
+                onChange = onChange,
+                modifier = Modifier.weight(1f, fill = false).heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            )
+        }
+    }
 }

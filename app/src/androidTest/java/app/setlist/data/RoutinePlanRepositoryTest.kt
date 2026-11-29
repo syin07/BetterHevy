@@ -442,4 +442,18 @@ class RoutinePlanRepositoryTest {
         assertEquals(1000.0 / 300.0, row[6] as Double, 1e-9)
         assertEquals(speedBit.toLong(), row[9])
     }
+
+    @Test
+    fun aCarriedSpeedIsAShownValueWhenAPaceColumnIsThere() = runBlocking {
+        val paced = exercises.create("Paced", Category.CARDIO, listOf(DISTANCE, PACE))!!
+        val id = routines.create("R", listOf(RoutineEntry(paced, listOf(planned(SetValues(speedMps = 3.0))))))!!
+        val set = routines.get(id)!!.exercises.single().sets.single()
+        // The entry's speed replaces the stored one: Pace shows the speed, so it is not hidden.
+        assertTrue(routines.update(id, "R", listOf(RoutineEntry(paced, listOf(set.copy(values = SetValues(speedMps = 4.0)))))))
+        assertEquals(4.0, storedSets(id).single()[6] as Double, 1e-9)
+        // And clearing it in the editor clears it: nothing is kept from the stored row.
+        val again = routines.get(id)!!.exercises.single().sets.single()
+        assertTrue(routines.update(id, "R", listOf(RoutineEntry(paced, listOf(again.copy(values = SetValues.EMPTY))))))
+        assertNull(storedSets(id).single()[6])
+    }
 }

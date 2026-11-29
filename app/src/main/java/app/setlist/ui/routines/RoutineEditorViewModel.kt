@@ -69,6 +69,8 @@ sealed interface EditorState {
         val saving: Boolean,
         val error: Boolean,
         val version: Long = 0,
+        /** A column change is being stored and followed: Save and Edit columns wait for it. */
+        val columnsPending: Boolean = false,
     ) : EditorState
 }
 
@@ -97,6 +99,9 @@ class RoutineEditorViewModel(
     private var draft = RoutineDraft()
     private var saving = false
     private var error = false
+
+    /** Column changes whose write or refresh has not finished. Not saved: after process death none is pending. */
+    private var pendingColumns = 0
     private var nextKey = handle.get<Long>(NEXT_KEY) ?: 1L
 
     /** Number of value edits so far; the version of the published state. */
@@ -167,13 +172,39 @@ class RoutineEditorViewModel(
      * or the columns are the same.
      */
     fun setColumns(exerciseKey: Long, columns: List<FieldType>) {
-        if (_state.value !is EditorState.Ready || saving) return
+        if (_state.value !is EditorState.Ready || saving || pendingColumns > 0) return
         val exercise = draft.exercises.firstOrNull { it.key == exerciseKey } ?: return
         if (exercise.columns == columns) return
+        // Until the refresh has brought the stored planned values back into the draft, a Save
+        // would store the draft's empty cells over them, and a second dialog would start from
+        // the old columns. Both wait (see EditorState.Ready.columnsPending).
+        pendingColumns++
+        publish()
         writes.post(
-            write = { exercises.setColumns(exercise.exerciseId, columns) },
-            then = { viewModelScope.launch { followStoredExercises() } },
+            write = {
+                try {
+                    exercises.setColumns(exercise.exerciseId, columns)
+                } catch (e: Throwable) {
+                    // A failed write never calls `then`: the count comes down here instead.
+                    viewModelScope.launch { columnChangeDone() }
+                    throw e
+                }
+            },
+            then = {
+                viewModelScope.launch {
+                    try {
+                        followStoredExercises()
+                    } finally {
+                        columnChangeDone()
+                    }
+                }
+            },
         )
+    }
+
+    private fun columnChangeDone() {
+        if (pendingColumns > 0) pendingColumns--
+        publish()
     }
 
     private suspend fun followStoredExercises() {
@@ -317,7 +348,7 @@ class RoutineEditorViewModel(
     /** Saves through the write queue, then calls [onSaved]. A blank name or a second tap does nothing. */
     fun save(onSaved: () -> Unit) {
         val current = draft
-        if (saving || current.name.isBlank() || _state.value !is EditorState.Ready) return
+        if (saving || pendingColumns > 0 || current.name.isBlank() || _state.value !is EditorState.Ready) return
         saving = true
         error = false
         publish()
@@ -362,6 +393,7 @@ class RoutineEditorViewModel(
     private fun publish() {
         _state.value = EditorState.Ready(
             draft, dirty = draft != original, saving = saving, error = error, version = editSeq,
+            columnsPending = pendingColumns > 0,
         )
     }
 

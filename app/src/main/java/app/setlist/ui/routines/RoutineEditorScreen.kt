@@ -122,7 +122,7 @@ fun RoutineEditorScreen(
                             focusManager.clearFocus()
                             vm.save(onDone)
                         },
-                        enabled = ready != null && !ready.saving && ready.draft.name.isNotBlank(),
+                        enabled = ready != null && !ready.saving && !ready.columnsPending && ready.draft.name.isNotBlank(),
                         modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.EDITOR_SAVE),
                     ) { Text("Save") }
                 },
@@ -185,6 +185,7 @@ fun RoutineEditorScreen(
                             columnsFor = exercise.key
                         },
                         enabled = !ready.saving,
+                        editColumnsEnabled = !ready.columnsPending,
                     )
                 }
             }
@@ -210,7 +211,7 @@ fun RoutineEditorScreen(
                 columnsFor = null
             },
             onCancel = { columnsFor = null },
-            note = "Changes this exercise everywhere, right away. It does not wait for the routine's Save.",
+            note = "Applies to this exercise everywhere right away, without waiting for the routine's Save.",
         )
     }
 

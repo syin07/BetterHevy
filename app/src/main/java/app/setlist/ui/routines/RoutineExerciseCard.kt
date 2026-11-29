@@ -70,6 +70,8 @@ internal fun RoutineExerciseCard(
     modifier: Modifier = Modifier,
     /** False while the routine is being saved: nothing typed then would be stored. */
     enabled: Boolean = true,
+    /** False while a column change is being stored: a second dialog would start from old columns. */
+    editColumnsEnabled: Boolean = true,
 ) {
     Card(modifier = modifier.fillMaxWidth().testTag(TestTags.editorRow(index))) {
         Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
@@ -189,7 +191,7 @@ internal fun RoutineExerciseCard(
                         }
                         TextButton(
                             onClick = onEditColumns,
-                            enabled = enabled,
+                            enabled = enabled && editColumnsEnabled,
                             modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.editorEditColumns(index)),
                         ) { Text("Edit columns") }
                     }
