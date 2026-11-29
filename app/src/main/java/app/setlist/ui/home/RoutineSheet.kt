@@ -18,11 +18,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -46,7 +41,6 @@ import app.setlist.ui.workout.DoneWidth
 import app.setlist.ui.workout.SetNumberWidth
 import app.setlist.ui.workout.headerLines
 import app.setlist.ui.workout.rememberCellStyle
-import kotlinx.coroutines.launch
 
 /** What a workout started from this routine will be pre-filled with, read-only, with Edit and Start pinned below. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,26 +53,16 @@ internal fun RoutineSheet(
     onEdit: () -> Unit,
     onStart: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    var leaving by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         modifier = Modifier.testTag(TestTags.ROUTINE_SHEET),
     ) {
         RoutineSheetContent(
             routine = routine,
             units = units,
             workoutActive = workoutActive,
-            onEdit = {
-                // Slide the sheet away first, then navigate, so it never lingers over the editor.
-                // Home keeps its sheet id, so the sheet is back when Home returns.
-                if (!leaving) {
-                    leaving = true
-                    scope.launch { sheetState.hide() }.invokeOnCompletion { onEdit() }
-                }
-            },
+            onEdit = onEdit,
             onStart = onStart,
         )
     }

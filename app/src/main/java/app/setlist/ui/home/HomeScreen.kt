@@ -179,10 +179,15 @@ fun HomeScreen(onOpenWorkout: () -> Unit, onEditRoutine: (routineId: Long?) -> U
     val units by vm.units.collectAsStateWithLifecycle()
     val streak by vm.streak.collectAsStateWithLifecycle()
     val last by vm.lastWorkout.collectAsStateWithLifecycle()
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshToday() }
-
     // Which routine's sheet or delete dialog is open (0 = none). Survives recreation.
     var sheetId by rememberSaveable { mutableLongStateOf(0L) }
+    // Set while the editor opened from the sheet is on screen: the sheet (still "open" by sheetId) is not composed.
+    var sheetHiddenForEdit by rememberSaveable { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        vm.refreshToday()
+        // Home is back (the editor closed): the open sheet shows again.
+        sheetHiddenForEdit = false
+    }
     var deleteId by rememberSaveable { mutableLongStateOf(0L) }
     // The routine waiting for the notification permission dialog, if the activity is recreated under it.
     var pendingRoutine by rememberSaveable { mutableLongStateOf(0L) }
@@ -194,6 +199,7 @@ fun HomeScreen(onOpenWorkout: () -> Unit, onEditRoutine: (routineId: Long?) -> U
             if (id != 0L) {
                 vm.startFromRoutine(id) {
                     sheetId = 0L
+                    sheetHiddenForEdit = false
                     onOpenWorkout()
                 }
             } else {
@@ -275,7 +281,10 @@ fun HomeScreen(onOpenWorkout: () -> Unit, onEditRoutine: (routineId: Long?) -> U
             list?.forEach { routine ->
                 RoutineCard(
                     routine = routine,
-                    onOpen = { sheetId = routine.id },
+                    onOpen = {
+                        sheetHiddenForEdit = false
+                        sheetId = routine.id
+                    },
                     onEdit = { onEditRoutine(routine.id) },
                     onDuplicate = { vm.duplicate(routine.id) },
                     onDelete = { deleteId = routine.id },
@@ -286,20 +295,27 @@ fun HomeScreen(onOpenWorkout: () -> Unit, onEditRoutine: (routineId: Long?) -> U
 
     val sheetRoutine = routines?.firstOrNull { it.id == sheetId }
     val sheetUnits = units
-    if (sheetRoutine != null && sheetUnits != null) {
+    if (sheetRoutine != null && sheetUnits != null && !sheetHiddenForEdit) {
         RoutineSheet(
             routine = sheetRoutine,
             units = sheetUnits,
             workoutActive = active != null,
-            onDismiss = { sheetId = 0L },
+            onDismiss = {
+                sheetId = 0L
+                sheetHiddenForEdit = false
+            },
             // sheetId stays set: when the editor closes, Home comes back with this sheet open.
-            onEdit = { onEditRoutine(sheetRoutine.id) },
+            onEdit = {
+                sheetHiddenForEdit = true
+                onEditRoutine(sheetRoutine.id)
+            },
             onStart = {
                 pendingRoutine = sheetRoutine.id
                 askNotificationPermission {
                     pendingRoutine = 0L
                     vm.startFromRoutine(sheetRoutine.id) {
                         sheetId = 0L
+                        sheetHiddenForEdit = false
                         onOpenWorkout()
                     }
                 }

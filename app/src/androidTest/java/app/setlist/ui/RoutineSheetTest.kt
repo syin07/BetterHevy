@@ -1,21 +1,19 @@
 package app.setlist.ui
 
+import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.unit.dp
-import app.setlist.ui.home.RoutineSheetContent
-import app.setlist.ui.workout.headerLines
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -24,18 +22,17 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.text.font.FontStyle
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.test.platform.app.InstrumentationRegistry
-import android.os.ParcelFileDescriptor
-import org.junit.After
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import app.setlist.MainActivity
 import app.setlist.TestSupport
 import app.setlist.core.Category
@@ -49,11 +46,14 @@ import app.setlist.data.model.RoutineEntry
 import app.setlist.data.model.RoutineExercise
 import app.setlist.data.model.RoutineSet
 import app.setlist.ui.common.TestTags
+import app.setlist.ui.home.RoutineSheetContent
 import app.setlist.ui.theme.SetlistTheme
+import app.setlist.ui.workout.headerLines
 import app.setlist.waitForTag
 import app.setlist.waitUntilGone
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -289,11 +289,6 @@ class RoutineSheetTest {
         }
     }
 
-    private companion object {
-        const val THREE_BUTTON_OVERLAY = "com.android.internal.systemui.navbar.threebutton"
-        const val GESTURAL_OVERLAY = "com.android.internal.systemui.navbar.gestural"
-    }
-
     private var threeButtonEnabled = false
 
     @After
@@ -357,10 +352,59 @@ class RoutineSheetTest {
             compose.waitForTag(TestTags.WORKOUT_SCREEN)
         }
     }
+
+    private fun backFromEditor(scenario: ActivityScenario<MainActivity>) {
+        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilGone(hasTestTag(TestTags.EDITOR_SCREEN))
+    }
+
+    @Test
+    fun afterEditAndBackTheSheetIsShownAgainAndNothingIsStuck() {
+        benchAndSquat()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitForTag(TestTags.START_WORKOUT)
+            openSheet("Push")
+            compose.onNodeWithTag(TestTags.ROUTINE_EDIT).performClick()
+            compose.waitForTag(TestTags.EDITOR_SCREEN)
+            compose.waitUntilGone(hasTestTag(TestTags.ROUTINE_SHEET))
+            backFromEditor(scenario)
+            compose.waitForTag(TestTags.ROUTINE_SHEET)
+            compose.waitForTag(TestTags.ROUTINE_START)
+            compose.onNodeWithTag(TestTags.ROUTINE_START).assertIsEnabled()
+            // Edit responds again: the editor opens a second time.
+            compose.onNodeWithTag(TestTags.ROUTINE_EDIT).performClick()
+            compose.waitForTag(TestTags.EDITOR_SCREEN)
+            compose.waitUntilGone(hasTestTag(TestTags.ROUTINE_SHEET))
+            backFromEditor(scenario)
+            compose.waitForTag(TestTags.ROUTINE_SHEET)
+        }
+    }
+
+    @Test
+    fun recreatingTheActivityUnderTheEditorStillReturnsToTheSheet() {
+        benchAndSquat()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitForTag(TestTags.START_WORKOUT)
+            openSheet("Push")
+            compose.onNodeWithTag(TestTags.ROUTINE_EDIT).performClick()
+            compose.waitForTag(TestTags.EDITOR_SCREEN)
+            scenario.recreate()
+            compose.waitForTag(TestTags.EDITOR_SCREEN)
+            backFromEditor(scenario)
+            compose.waitForTag(TestTags.ROUTINE_SHEET)
+            compose.waitForTag(TestTags.routineSheetSet(0, 0))
+            assertEquals("Set 1: Weight 60 kg, Reps 8", description(0, 0))
+        }
+    }
+
+    private companion object {
+        const val THREE_BUTTON_OVERLAY = "com.android.internal.systemui.navbar.threebutton"
+        const val GESTURAL_OVERLAY = "com.android.internal.systemui.navbar.gestural"
+    }
 }
 
 /**
- * The sheet's body at 130% font scale with five wide columns, in a phone-wide frame. The body is
+ * The sheet's body at 130% font scale with five wide columns, in a phone-wide frame (411 and 393 dp). The body is
  * rendered inline: a ModalBottomSheet draws in its own window, which ignores the caller's density.
  */
 @RunWith(AndroidJUnit4::class)
@@ -408,13 +452,18 @@ class RoutineSheetFontScaleTest {
         node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
 
     @Test
-    fun fiveWideColumnsAtLargeFontScaleAreNotClippedOrOverlapping() {
+    fun fiveWideColumnsAtLargeFontScaleAt411Dp() = check(411)
+
+    @Test
+    fun fiveWideColumnsAtLargeFontScaleAt393Dp() = check(393)
+
+    private fun check(widthDp: Int) {
         val units = UnitPrefs.METRIC
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 1.3f)) {
                 SetlistTheme {
-                    Box(Modifier.width(411.dp).fillMaxHeight().testTag("frame")) {
+                    Box(Modifier.width(widthDp.dp).fillMaxHeight().testTag("frame")) {
                         RoutineSheetContent(
                             routine = routine,
                             units = units,
