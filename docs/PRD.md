@@ -121,7 +121,7 @@ Each exercise has an ordered list of one to five columns chosen from these field
 Rules:
 
 - **Defaults.** Strength exercises: Weight, Reps. Bodyweight exercises (for example pull-ups, push-ups): Reps. Running, Treadmill run and Walking: Distance, Duration, Speed. Cycling and Rowing machine: Distance, Duration. Timed holds (for example plank): Duration.
-- **Editing.** From the exercise card's menu, **Edit columns** lets him add, remove and reorder columns. The change applies to that exercise everywhere, from then on.
+- **Editing.** **Edit columns** lets him add, remove and reorder columns. It is in the exercise card's menu during a workout and on each exercise's card in the routine editor (section 4.10). The change applies to that exercise everywhere, from then on.
 - **Removing a column never deletes data.** Values already logged in that field are kept. A finished workout's detail view shows the exercise's current columns plus any other field that has a value in that workout.
 - **Auto-calculation.** Distance, Duration and Speed (or Pace) are linked. When a row has typed values for two of them and the third is a visible, empty column, the third is filled with the calculated value and shown in italics. A typed value always wins over a calculated one. Speed and Pace are two views of the same stored quantity; if both columns are present, typing either updates the other.
 - **Running example.** With columns Distance, Duration, Speed he can log an interval as "1.00 km, 5:00" and see 12.0 km/h filled in, or as "12.0 km/h, 2:00" and see 0.40 km filled in.
@@ -182,13 +182,14 @@ Added from the user's first feedback: he wants to set a routine's reps, speed an
   - Fields use the same units, entry formats and keypads as in a workout (section 4.5), and the same auto-calculation, with calculated values in italics.
   - **Add set** appends a row that copies the planned values of the row above. A row can be removed while more than one is left. A new exercise starts with three empty rows.
   - Nothing is stored until **Save**. Leaving with unsaved changes asks first.
+  - **Edit columns** on a card opens the same columns dialog as in a workout (section 4.5), so he can choose what to plan (for example add Speed to a run) without starting a workout first. The dialog's own Save changes that exercise's columns everywhere at once: it does not wait for the routine's Save, and leaving the editor without saving does not undo it. The dialog says so. The card's table follows at once and keeps what he has typed. A column change on its own is not an unsaved change of the routine.
 - **Starting.** The workout takes a copy of the routine's plan when it starts. Editing or deleting the routine afterwards does not change a workout already in progress.
 - **In the workout.** A planned value is shown as its field's greyed placeholder, ahead of the value from last time. A field with no planned value shows the value from last time, as before.
   - Ticking a row fills it from its placeholders (section 4.3), so a planned set is logged with one tap. Any field can still be typed over.
   - Distance, Duration and Speed (or Pace) are taken together. When the routine plans any of them for a set, last time's values are not used for the others in that set. When it plans two of them, the third is calculated.
   - A set added during the workout has no plan and shows the values from last time.
   - A planned value is not a logged value. Rows that are not ticked are discarded on finish as before, and plans never appear in History, graphs or records.
-- **Columns and units.** Planned values are stored in SI units and follow the unit settings. When a column is removed from an exercise, its planned values are kept but not shown or used; they come back if the column is added again.
+- **Columns and units.** Planned values are stored in SI units and follow the unit settings. When a column is removed from an exercise, its planned values are kept but not shown or used; they come back if the column is added again. That includes a value typed in the editor before its column was removed there: it is saved with the routine.
 - **Other ways to make a routine.** Duplicate copies the planned values. **Save as routine** (section 4.6) saves the exercises and set counts with every planned value empty, so that routine keeps following last time's values until he plans something. **Repeat workout** is unchanged.
 - **Existing data.** Routines made before this change keep their exercises and set counts and have no planned values. Backup files exported before this change still import; new backup files include planned values.
 
@@ -279,6 +280,16 @@ Section 4.10. Built on top of the released version 1.0.
 - [ ] Duplicate copies planned values; Save as routine leaves them empty; a removed column's planned values are kept and unused.
 - [ ] Export then import restores planned values (automated test), and the frozen version 1 backup file still imports.
 - [ ] A new signed release installs over version 1.0 on the emulator with routines, finished workouts and a workout in progress intact.
+- [ ] Full test suite passes on main; `docs/STATUS.md` begins with DONE.
+
+### M8: Edit columns in the routine editor
+
+Sections 4.5 and 4.10. From the user's second feedback: he wants to choose an exercise's columns while planning a routine, not only during a workout. Built on top of version 1.1.
+
+- [ ] Each exercise card in the routine editor has Edit columns: add, remove and reorder, one to five columns. The card's table follows at once, and the change is stored for that exercise everywhere without the routine's Save.
+- [ ] Planned values of a removed column are kept, not shown and not used in calculation, and come back when the column is added again, including values typed in the editor before the column was removed. A column change alone does not make the editor ask about unsaved changes.
+- [ ] The draft and an open columns dialog survive rotation and process death. Nothing is clipped at 130% font size.
+- [ ] A new signed release installs over version 1.0 and over version 1.1 on the emulator with routines, planned values, finished workouts and a workout in progress intact.
 - [ ] Full test suite passes on main; `docs/STATUS.md` begins with DONE.
 
 ## 7. Owner-only items
