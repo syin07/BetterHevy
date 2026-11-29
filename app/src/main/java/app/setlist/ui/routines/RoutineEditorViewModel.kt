@@ -4,17 +4,37 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.setlist.WriteQueue
+import app.setlist.core.AutoCalc
+import app.setlist.core.FieldType
+import app.setlist.core.SetValues
 import app.setlist.data.ExerciseRepository
 import app.setlist.data.RoutineRepository
+import app.setlist.data.model.Routine
 import app.setlist.data.model.RoutineEntry
+import app.setlist.data.model.RoutineSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** One exercise row of the routine being edited. */
-data class DraftExercise(val exerciseId: Long, val name: String, val setCount: Int)
+/**
+ * One planned set of an exercise being edited. [key] is the row's identity on screen (never
+ * its index, so typed text cannot move to another row); [id] is the stored row, or 0 for a
+ * row that is not stored yet, and is passed back unchanged on save.
+ */
+data class DraftSet(val key: Long, val id: Long, val values: SetValues, val autoMask: Int)
+
+/** One exercise row of the routine being edited, with its columns and set rows. */
+data class DraftExercise(
+    val key: Long,
+    val exerciseId: Long,
+    val name: String,
+    val columns: List<FieldType>,
+    val sets: List<DraftSet>,
+) {
+    val setCount: Int get() = sets.size
+}
 
 /** The routine being edited, as the screen shows it. */
 data class RoutineDraft(val name: String = "", val exercises: List<DraftExercise> = emptyList())
@@ -25,16 +45,29 @@ sealed interface EditorState {
     /** The routine to edit no longer exists. */
     data object Missing : EditorState
 
-    data class Ready(val draft: RoutineDraft, val dirty: Boolean, val saving: Boolean, val error: Boolean) : EditorState
+    /**
+     * @param version the number of value edits the [draft] includes (see `SetFieldInput`):
+     *   a cell ignores a draft older than its own newest edit.
+     */
+    data class Ready(
+        val draft: RoutineDraft,
+        val dirty: Boolean,
+        val saving: Boolean,
+        val error: Boolean,
+        val version: Long = 0,
+    ) : EditorState
 }
 
-const val MIN_SETS = 1
-const val MAX_SETS = 20
+const val MIN_SETS = Routine.MIN_SETS
+const val MAX_SETS = Routine.MAX_SETS
 
 /**
  * State of the routine editor. The draft lives here, and in the [SavedStateHandle], so it
- * survives the exercise picker, activity recreation and process death (PRD 4.2).
+ * survives the exercise picker, activity recreation and process death (PRD 4.2, 4.10).
  * [routineId] is null for a new routine.
+ *
+ * Value edits are applied to the draft synchronously ([setField]), so the state a cell sees
+ * always includes its own edit; [editSeq] counts them and is published as the state's version.
  */
 class RoutineEditorViewModel(
     private val routineId: Long?,
@@ -50,6 +83,11 @@ class RoutineEditorViewModel(
     private var draft = RoutineDraft()
     private var saving = false
     private var error = false
+    private var nextKey = handle.get<Long>(NEXT_KEY) ?: 1L
+
+    /** Number of value edits so far; the version of the published state. */
+    var editSeq: Long = 0
+        private set
 
     init {
         val saved = handle.read(DRAFT)
@@ -68,7 +106,15 @@ class RoutineEditorViewModel(
                 } else {
                     original = RoutineDraft(
                         routine.name,
-                        routine.exercises.map { DraftExercise(it.exerciseId, it.name, it.setCount) },
+                        routine.exercises.map { e ->
+                            DraftExercise(
+                                key = newKey(),
+                                exerciseId = e.exerciseId,
+                                name = e.name,
+                                columns = e.columns,
+                                sets = e.sets.map { DraftSet(newKey(), it.id, it.values, it.autoMask) },
+                            )
+                        },
                     )
                     draft = original
                     persist()
@@ -79,17 +125,34 @@ class RoutineEditorViewModel(
         }
     }
 
+    private fun newKey(): Long = nextKey++
+
     /**
-     * Drops draft rows whose exercise no longer exists (deleted elsewhere). Called when the
-     * editor resumes, which also covers a draft restored after process death.
+     * Drops draft rows whose exercise no longer exists (deleted elsewhere) and refreshes the
+     * name and columns of the others, so the editor follows a column change made elsewhere.
+     * The values of the draft are kept. Called when the editor resumes, which also covers a
+     * draft restored after process death.
      */
     fun dropMissingExercises() {
         viewModelScope.launch {
             val ids = draft.exercises.map { it.exerciseId }.distinct()
-            val missing = ids.filter { exercises.get(it) == null }.toSet()
-            if (missing.isNotEmpty()) {
-                change { d -> d.copy(exercises = d.exercises.filter { it.exerciseId !in missing }) }
-            }
+            val found = ids.associateWith { exercises.get(it) }
+            val missing = found.filterValues { it == null }.keys
+            fun refresh(d: RoutineDraft, drop: Boolean) = d.copy(
+                exercises = d.exercises.filter { !drop || it.exerciseId !in missing }.map { e ->
+                    val current = found[e.exerciseId]
+                    if (current == null) e else e.copy(name = current.name, columns = current.columns)
+                },
+            )
+            if (_state.value !is EditorState.Ready) return@launch
+            val refreshed = refresh(draft, drop = true)
+            if (refreshed == draft) return@launch
+            // A column change made elsewhere is not an edit of the user's: it is no reason
+            // to ask on leaving. A dropped exercise is.
+            original = refresh(original, drop = false)
+            draft = refreshed
+            persist()
+            publish()
         }
     }
 
@@ -98,16 +161,60 @@ class RoutineEditorViewModel(
     fun addExercise(exerciseId: Long) {
         viewModelScope.launch {
             val exercise = exercises.get(exerciseId) ?: return@launch
-            change { it.copy(exercises = it.exercises + DraftExercise(exerciseId, exercise.name, DEFAULT_SETS)) }
+            change {
+                it.copy(
+                    exercises = it.exercises + DraftExercise(
+                        key = newKey(),
+                        exerciseId = exerciseId,
+                        name = exercise.name,
+                        columns = exercise.columns,
+                        sets = List(DEFAULT_SETS) { DraftSet(newKey(), 0, SetValues.EMPTY, 0) },
+                    ),
+                )
+            }
         }
     }
 
-    fun setCount(index: Int, count: Int) = change { d ->
-        d.copy(
-            exercises = d.exercises.mapIndexed { i, e ->
-                if (i == index) e.copy(setCount = count.coerceIn(MIN_SETS, MAX_SETS)) else e
+    /**
+     * Applies one typed edit to a cell, with auto-calculation, and returns the new edit
+     * count (the state published from now on has at least this version). An edit to a row
+     * that is gone changes nothing.
+     */
+    fun setField(exerciseKey: Long, setKey: Long, field: FieldType, value: Double?): Long {
+        if (_state.value !is EditorState.Ready) return editSeq
+        val exercise = draft.exercises.firstOrNull { it.key == exerciseKey } ?: return editSeq
+        val set = exercise.sets.firstOrNull { it.key == setKey } ?: return editSeq
+        val result = AutoCalc.applyEdit(set.values, set.autoMask, exercise.columns, field, value)
+        editSeq++
+        draft = draft.copy(
+            exercises = draft.exercises.map { e ->
+                if (e.key != exerciseKey) e else e.copy(
+                    sets = e.sets.map { if (it.key == setKey) it.copy(values = result.values, autoMask = result.autoMask) else it },
+                )
             },
         )
+        persist()
+        publish()
+        return editSeq
+    }
+
+    /** Appends a row that copies the planned values of the last one. */
+    fun addSet(exerciseKey: Long) = changeExercise(exerciseKey) { e ->
+        val last = e.sets.lastOrNull()
+        if (e.sets.size >= MAX_SETS) {
+            e
+        } else {
+            e.copy(sets = e.sets + DraftSet(newKey(), 0, last?.values ?: SetValues.EMPTY, last?.autoMask ?: 0))
+        }
+    }
+
+    /** Removes a row while more than one is left. */
+    fun removeSet(exerciseKey: Long, setKey: Long) = changeExercise(exerciseKey) { e ->
+        if (e.sets.size <= MIN_SETS) e else e.copy(sets = e.sets.filter { it.key != setKey })
+    }
+
+    private fun changeExercise(exerciseKey: Long, f: (DraftExercise) -> DraftExercise) = change { d ->
+        d.copy(exercises = d.exercises.map { if (it.key == exerciseKey) f(it) else it })
     }
 
     fun remove(index: Int) = change { d -> d.copy(exercises = d.exercises.filterIndexed { i, _ -> i != index }) }
@@ -130,7 +237,9 @@ class RoutineEditorViewModel(
         saving = true
         error = false
         publish()
-        val entries = current.exercises.map { RoutineEntry(it.exerciseId, it.setCount) }
+        val entries = current.exercises.map { e ->
+            RoutineEntry(e.exerciseId, e.sets.map { RoutineSet(it.id, it.values, it.autoMask) })
+        }
         writes.post(
             write = {
                 try {
@@ -167,32 +276,75 @@ class RoutineEditorViewModel(
     }
 
     private fun publish() {
-        _state.value = EditorState.Ready(draft, dirty = draft != original, saving = saving, error = error)
+        _state.value = EditorState.Ready(
+            draft, dirty = draft != original, saving = saving, error = error, version = editSeq,
+        )
     }
 
     private fun persist() {
         handle.write(DRAFT, draft)
         handle.write(ORIGINAL, original)
+        handle[NEXT_KEY] = nextKey
     }
 
     private companion object {
         const val DEFAULT_SETS = 3
         const val DRAFT = "draft"
         const val ORIGINAL = "original"
+        const val NEXT_KEY = "next_key"
 
+        /** The stored quantities of a set, in the order they are saved. */
+        val StoredFields = listOf(
+            FieldType.WEIGHT, FieldType.REPS, FieldType.DISTANCE, FieldType.DURATION,
+            FieldType.SPEED, FieldType.INCLINE, FieldType.RPE,
+        )
+
+        /**
+         * A SavedStateHandle holds primitive arrays and ArrayLists of strings: the exercises
+         * and the sets are written as parallel arrays, and an empty value as NaN.
+         */
         fun SavedStateHandle.write(prefix: String, d: RoutineDraft) {
+            val sets = d.exercises.flatMap { it.sets }
             this["${prefix}_name"] = d.name
             this["${prefix}_ids"] = d.exercises.map { it.exerciseId }.toLongArray()
-            this["${prefix}_counts"] = d.exercises.map { it.setCount }.toIntArray()
+            this["${prefix}_keys"] = d.exercises.map { it.key }.toLongArray()
             this["${prefix}_names"] = ArrayList(d.exercises.map { it.name })
+            this["${prefix}_columns"] = ArrayList(d.exercises.map { e -> e.columns.joinToString(",") { it.name } })
+            this["${prefix}_counts"] = d.exercises.map { it.sets.size }.toIntArray()
+            this["${prefix}_set_ids"] = sets.map { it.id }.toLongArray()
+            this["${prefix}_set_keys"] = sets.map { it.key }.toLongArray()
+            this["${prefix}_set_masks"] = sets.map { it.autoMask }.toIntArray()
+            this["${prefix}_set_values"] = DoubleArray(sets.size * StoredFields.size) { i ->
+                sets[i / StoredFields.size].values[StoredFields[i % StoredFields.size]] ?: Double.NaN
+            }
         }
 
         fun SavedStateHandle.read(prefix: String): RoutineDraft? {
             val name = get<String>("${prefix}_name") ?: return null
             val ids = get<LongArray>("${prefix}_ids") ?: return null
-            val counts = get<IntArray>("${prefix}_counts") ?: return null
+            val keys = get<LongArray>("${prefix}_keys") ?: return null
             val names = get<ArrayList<String>>("${prefix}_names") ?: return null
-            return RoutineDraft(name, ids.indices.map { DraftExercise(ids[it], names[it], counts[it]) })
+            val columns = get<ArrayList<String>>("${prefix}_columns") ?: return null
+            val counts = get<IntArray>("${prefix}_counts") ?: return null
+            val setIds = get<LongArray>("${prefix}_set_ids") ?: return null
+            val setKeys = get<LongArray>("${prefix}_set_keys") ?: return null
+            val masks = get<IntArray>("${prefix}_set_masks") ?: return null
+            val values = get<DoubleArray>("${prefix}_set_values") ?: return null
+            var next = 0
+            val exercises = ids.indices.map { e ->
+                val sets = List(counts[e]) {
+                    val s = next++
+                    var v = SetValues.EMPTY
+                    StoredFields.forEachIndexed { f, field ->
+                        val x = values[s * StoredFields.size + f]
+                        if (!x.isNaN()) v = v.with(field, x)
+                    }
+                    DraftSet(setKeys[s], setIds[s], v, masks[s])
+                }
+                val cols = columns[e].split(",").filter { it.isNotEmpty() }.map { FieldType.valueOf(it) }
+                DraftExercise(keys[e], ids[e], names[e], cols, sets)
+            }
+            return RoutineDraft(name, exercises)
         }
     }
 }

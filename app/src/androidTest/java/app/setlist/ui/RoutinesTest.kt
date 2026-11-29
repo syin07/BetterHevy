@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
@@ -136,11 +138,10 @@ class RoutinesTest {
         compose.waitForTag(TestTags.editorRow(1))
         // The name typed before the picker is still there.
         compose.onNodeWithTag(TestTags.EDITOR_NAME).assertTextContains("Leg day")
-        // 3 -> 4
-        compose.onNodeWithTag(TestTags.editorPlus(1)).performClick()
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithTagText(TestTags.editorSets(1), "4 sets")
-        }
+        // 3 -> 4 rows
+        compose.scrollToTag(TestTags.editorAddSet(1))
+        compose.onNodeWithTag(TestTags.editorAddSet(1)).performClick()
+        compose.waitForTag(TestTags.editorSetRow(1, 3))
         compose.onNodeWithTag(TestTags.EDITOR_SAVE).performClick()
         compose.waitForTag(TestTags.routineCard("Leg day"))
         val routine = storedRoutines().single()
@@ -365,15 +366,15 @@ class RoutinesTest {
     }
 
     @Test
-    fun stepperIsClampedAtOneAndTwenty() {
+    fun setRowsAreClampedAtOneAndTwenty() {
         seedRoutine("Push", "Bench Press" to 1, "Squat" to 20)
         launch {
             openMenu("Push", TestTags.ROUTINE_MENU_EDIT)
             compose.waitForTag(TestTags.editorRow(1))
-            compose.onNodeWithTag(TestTags.editorMinus(0)).assertIsNotEnabled()
-            compose.onNodeWithTag(TestTags.editorPlus(0)).assertIsEnabled()
-            compose.onNodeWithTag(TestTags.editorPlus(1)).assertIsNotEnabled()
-            compose.onNodeWithTag(TestTags.editorMinus(1)).assertIsEnabled()
+            compose.onNodeWithTag(TestTags.editorRemoveSet(0, 0)).assertIsNotEnabled()
+            compose.onNodeWithTag(TestTags.editorAddSet(0)).assertIsEnabled()
+            compose.scrollToTag(TestTags.editorAddSet(1))
+            compose.onNodeWithTag(TestTags.editorAddSet(1)).assertIsNotEnabled()
         }
     }
 
@@ -386,6 +387,10 @@ class RoutinesTest {
         assertEquals(listOf(4, 2), b.exercises.map { it.setCount })
     }
 }
+
+private fun androidx.compose.ui.test.junit4.ComposeTestRule.scrollToTag(tag: String) =
+    onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst()
+        .performScrollToNode(hasTestTag(tag))
 
 /** True when the node with [tag] shows [text] (as its text or in its subtree). */
 private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllNodesWithTagText(tag: String, text: String): Boolean =

@@ -109,12 +109,17 @@ object TestTags {
     const val EDITOR_ERROR = "routine_editor_error"
 
     fun editorRow(index: Int) = "routine_editor_row_$index"
-    fun editorSets(index: Int) = "routine_editor_sets_$index"
-    fun editorMinus(index: Int) = "routine_editor_minus_$index"
-    fun editorPlus(index: Int) = "routine_editor_plus_$index"
     fun editorUp(index: Int) = "routine_editor_up_$index"
     fun editorDown(index: Int) = "routine_editor_down_$index"
     fun editorRemove(index: Int) = "routine_editor_remove_$index"
+
+    /** Planned-value table of an exercise: indexes from 0, field is the FieldType name. */
+    fun editorSetRow(exerciseIndex: Int, setIndex: Int) = "routine_editor_set_row_${exerciseIndex}_$setIndex"
+    fun editorSetField(exerciseIndex: Int, setIndex: Int, field: String) =
+        "routine_editor_set_field_${exerciseIndex}_${setIndex}_$field"
+    fun editorColumnHeader(exerciseIndex: Int, field: String) = "routine_editor_header_${exerciseIndex}_$field"
+    fun editorAddSet(exerciseIndex: Int) = "routine_editor_add_set_$exerciseIndex"
+    fun editorRemoveSet(exerciseIndex: Int, setIndex: Int) = "routine_editor_remove_set_${exerciseIndex}_$setIndex"
 
     // Editing the active workout (SAN-185).
     const val WORKOUT_TITLE = "workout_title"
