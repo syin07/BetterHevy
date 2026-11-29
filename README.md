@@ -34,7 +34,7 @@ scripts/release.sh
 It must be run from the `main` branch with nothing uncommitted. After a few minutes it prints `release: OK` and the location of the app file, for example:
 
 ```
-Signed app file: /Users/you/setlist-release/Setlist-1.1.140.apk
+Signed app file: /Users/you/setlist-release/Setlist-1.1.157.apk
 ```
 
 The number at the end grows with every version. Use the file it printed in the steps below.
@@ -56,7 +56,7 @@ The first time you run it, it also creates the app's signing key in `~/setlist-r
 3. In Terminal:
 
 ```sh
-~/Library/Android/sdk/platform-tools/adb install -r ~/setlist-release/Setlist-1.1.140.apk
+~/Library/Android/sdk/platform-tools/adb install -r ~/setlist-release/Setlist-1.1.157.apk
 ```
 
 Use the file name that `scripts/release.sh` printed. It prints `Success`. Open **Setlist** from the app list.
