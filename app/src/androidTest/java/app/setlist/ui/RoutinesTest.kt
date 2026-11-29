@@ -119,8 +119,9 @@ class RoutinesTest {
             compose.onNodeWithTag(TestTags.routineCard("Push day")).assertTextContains("Bench Press, Overhead Press", substring = true)
             compose.onNodeWithTag(TestTags.routineCard("Push day")).performClick()
             compose.waitForTag(TestTags.ROUTINE_SHEET)
-            compose.onNodeWithText("Bench Press · 3 sets").assertIsDisplayed()
-            compose.onNodeWithText("Overhead Press · 1 set").assertIsDisplayed()
+            compose.onNodeWithTag(TestTags.routineSheetExercise(0)).assertIsDisplayed()
+            compose.onNodeWithTag(TestTags.routineSheetSet(0, 2)).assertIsDisplayed()
+            compose.onNodeWithTag(TestTags.routineSheetExercise(1)).assertIsDisplayed()
             compose.onNodeWithTag(TestTags.ROUTINE_START).assertIsDisplayed()
         }
     }
