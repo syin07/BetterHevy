@@ -11,3 +11,4 @@ The Mobbin connector is installed but its search requires a paid plan (checked 2
 | Active workout bar | A full-width tappable bar above the navigation bar, like a mini player. |
 | History | A list of cards, newest first. |
 | Progress, Settings | Centered empty state (icon, title, one line) until their milestones. |
+| Routine sheet | No Mobbin reference (decision 0006): the workout screen's set table, read-only, in a Material 3 bottom sheet with Edit (tonal) and Start (filled) pinned below the scrolling list. |
