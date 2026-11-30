@@ -37,8 +37,8 @@ import tempfile
 import time
 
 from adbui import (
-    ACTIVITY, PACKAGE, adb, back, descriptions, find, on_screen, pick_exercise, set_field, tap, tap_nth,
-    texts, type_into,
+    ACTIVITY, PACKAGE, adb, back, descriptions, find, find_all, on_screen, pick_exercise, require_lead_emulator, set_field,
+    tap, tap_nth, texts, type_into,
 )
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -82,6 +82,7 @@ def option(name: str):
 
 
 def main() -> int:
+    require_lead_emulator()
     old = option("--from") or RELEASED
     prebuilt = option("--to")
     if not os.path.isfile(old):
@@ -263,6 +264,11 @@ def check(old: str, prebuilt, work: str) -> int:
             if plan != (("", "62.5"), ("", "6")):
                 failures.append(f"set 2 of the workout in progress shows {plan} after the update, "
                                 "expected nothing typed and the planned 62.5 and 6 greyed")
+            # Set 3 had no plan, and the one finished workout had a single set: nothing to show.
+            unplanned = (set_field("Weight, set 3"), set_field("Reps, set 3"))
+            if unplanned != (("", ""), ("", "")):
+                failures.append(f"set 3 of the workout in progress shows {unplanned} after the update, "
+                                "expected it empty: it was not planned")
         tap("Close workout view", 1.0)
     else:
         failures.append("the workout in progress is gone after the update")
@@ -307,15 +313,21 @@ def check(old: str, prebuilt, work: str) -> int:
     if on_screen("Run day"):
         tap_nth("Run day", 0, 1.5)
         before = sheet_sets()
-        tap("Edit", 2.0)
-        if not on_screen("Edit columns"):
+        if before:
+            tap("Edit", 2.0)
+        if not before:
+            failures.append("the run's sheet lists no sets after the update, so Edit columns was not tried")
+        elif not on_screen("Edit columns"):
             failures.append("the routine editor has no Edit columns button after the update")
             back()
         else:
             tap("Edit columns", 1.5)
+            find("Columns for Treadmill run")
             tap("Incline", 0.8)
-            # The dialog's Save (the last one on screen if the editor's own is listed too).
-            tap_nth("Save", -1, 2.0)
+            # The dialog's Save is the lowest one on screen; the editor's own is in the top bar.
+            x, y = max(find_all("Save"), key=lambda centre: centre[1])
+            adb("shell", "input", "tap", str(x), str(y))
+            time.sleep(2.0)
             type_into("Incline, set 1", "2")
             back()
             tap("Save", 2.0)
