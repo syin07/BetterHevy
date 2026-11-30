@@ -23,6 +23,7 @@ import time
 from adbui import (
     ACTIVITY, DUMP, PACKAGE, adb, back, descriptions, field_text, find, nodes, pick_exercise,
     is_checked, set_field, tap, timer_seconds, type_into,
+    require_lead_emulator,
 )
 
 KILLED_FOR_SECONDS = 8
@@ -30,6 +31,7 @@ NOTE = "kept after kill"
 
 
 def main() -> int:
+    require_lead_emulator()
     typed = {
         "Weight, set 1": "61.5",
         "Reps, set 1": "7",

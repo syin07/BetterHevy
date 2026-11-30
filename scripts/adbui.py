@@ -11,6 +11,14 @@ SERIAL = os.environ.get("ANDROID_SERIAL", "emulator-5554")
 SDK = os.environ.get("ANDROID_HOME", os.path.expanduser("~/Library/Android/sdk"))
 ADB = os.path.join(SDK, "platform-tools", "adb")
 PACKAGE = "app.setlist"
+
+
+def require_lead_emulator():
+    """For the scripts that wipe the app's data: they may only run against an emulator, and
+    never against the one the automated tests use. A phone's data would be lost for good."""
+    if not SERIAL.startswith("emulator-") or SERIAL == "emulator-5556":
+        raise SystemExit(f"FAIL: this check clears the app's data and only runs on the lead emulator "
+                         f"(emulator-5554), not on {SERIAL}")
 ACTIVITY = f"{PACKAGE}/.MainActivity"
 DUMP = "/sdcard/setlist-ui.xml"
 
