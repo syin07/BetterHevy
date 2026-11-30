@@ -34,7 +34,7 @@ scripts/release.sh
 It must be run from the `main` branch with nothing uncommitted. After a few minutes it prints `release: OK` and the location of the app file, for example:
 
 ```
-Signed app file: /Users/you/setlist-release/Setlist-1.1.157.apk
+Signed app file: /Users/you/setlist-release/Setlist-1.2.170.apk
 ```
 
 The number at the end grows with every version. Use the file it printed in the steps below.
@@ -56,14 +56,14 @@ The first time you run it, it also creates the app's signing key in `~/setlist-r
 3. In Terminal:
 
 ```sh
-~/Library/Android/sdk/platform-tools/adb install -r ~/setlist-release/Setlist-1.1.157.apk
+~/Library/Android/sdk/platform-tools/adb install -r ~/setlist-release/Setlist-1.2.170.apk
 ```
 
 Use the file name that `scripts/release.sh` printed. It prints `Success`. Open **Setlist** from the app list.
 
 ### Updating later
 
-Run `scripts/release.sh` again and install the new file the same way, over the app that is already on the phone. **Do not uninstall first: uninstalling deletes the workouts.** Installing over the old version keeps everything: workouts, routines and a workout in progress. Version 1.1 (planned values in routines) installs over version 1.0 this way; routines made in 1.0 keep their exercises and set counts and start with nothing planned.
+Run `scripts/release.sh` again and install the new file the same way, over the app that is already on the phone. **Do not uninstall first: uninstalling deletes the workouts.** Installing over the old version keeps everything: workouts, routines and a workout in progress. Versions 1.1 (planned values in routines) and 1.2 (Edit columns in the routine editor) install over the earlier ones this way; routines made in 1.0 keep their exercises and set counts and start with nothing planned, and routines planned in 1.1 keep their planned values.
 
 Before any update, and every now and then anyway, make a backup on the phone: Setlist, Settings, **Export backup**. It saves everything to one file that **Import backup** can restore, on this phone or a new one.
 

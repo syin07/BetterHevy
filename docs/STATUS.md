@@ -1,4 +1,4 @@
-IN PROGRESS: milestone M8 (Edit columns in the routine editor, to be released as version 1.2). Version 1.1 is finished and released as `~/setlist-release/Setlist-1.1.157.apk`; everything below the M8 section describes it and still holds.
+DONE. Version 1.2 (milestone M8, Edit columns in the routine editor) is finished on top of the released versions 1.0 and 1.1. Every milestone checklist item in `docs/PRD.md` (M0 to M8) that an agent can do is merged to `main` through the merge gate, and the full test suite passes on `main` (2026-11-29: unit tests, lint, the no-INTERNET check and 516 emulator tests, 0 failures; run on the code the release was built from, fad0fc5, and again on the head of `main` after the documentation commit that follows it). The signed app file is `~/setlist-release/Setlist-1.2.170.apk`; it installs over the 1.0 or the 1.1 that is on the phone and keeps everything.
 
 # Status
 
@@ -6,18 +6,44 @@ IN PROGRESS: milestone M8 (Edit columns in the routine editor, to be released as
 
 From the user's second feedback (2026-11-29): he wants to choose an exercise's columns while planning a routine, not only during a workout. PRD sections 4.5 and 4.10 describe it; the checklist is PRD section 6, M8.
 
+What he can do now:
+
+- In the routine editor every exercise card has **Edit columns** beside **Add set**. It opens the same dialog as in a workout: add, remove and reorder columns (one to five).
+- Save in that dialog changes the exercise's columns everywhere at once: in this routine, in other routines, and in a workout in progress. It does not wait for the routine's Save, and the dialog says so.
+- The card's table follows at once and keeps what he typed. A new column can be planned straight away; with two of distance, time and speed planned, the third is worked out.
+- Planned values of a column he removes are kept and come back if he adds the column again, also after saving.
+
 | Issue | Module | What | State |
 | --- | --- | --- | --- |
-| SAN-199 | `ui` | Routine editor: Edit columns on each exercise card | In progress (worker) |
-| SAN-200 | `app` (lead) | Version 1.2: checks, docs, signed release | Todo, blocked by SAN-199 |
+| SAN-199 | `ui` | Routine editor: Edit columns on each exercise card | Done (merge 734d152) |
+| SAN-200 | `app` (lead) | Version 1.2: checks, docs, signed release | Done (merge fad0fc5) |
 
-Choices made so far (to be logged in decision 0018 with the merge):
+The M8 checklist of PRD section 6, line by line, against what is on `main`:
 
-- Edit columns is a button on each card, beside Add set.
-- The columns dialog's Save applies at once to the exercise everywhere, as in a workout; it does not wait for the routine's Save, and the dialog says so.
+| PRD M8 item | Merged with | Shown by |
+| --- | --- | --- |
+| Each exercise card in the routine editor has Edit columns (add, remove, reorder, one to five); the table follows at once; the change is stored for the exercise everywhere without the routine's Save | SAN-199 | `RoutineEditorColumnsTest` (the button, dialog and note; adding a column stores it at once; reordering; the same exercise twice; `theColumnChangeReachesOtherRoutinesAndAWorkoutInProgressWithoutTheRoutinesSave`) |
+| Planned values of a removed column are kept, not shown and not used in calculation, and come back with the column, including values typed before the removal; a column change alone does not ask about unsaved changes | SAN-199 | `RoutineEditorColumnsTest` (removing and re-adding before Save, after Save and after reopening; a hidden column takes no part in calculation; a column change alone leaves the editor clean); `RoutinePlanRepositoryTest` (a carried hidden value is stored; without one the stored value stays) |
+| The draft and an open columns dialog survive rotation and process death; nothing clipped at 130% font size | SAN-199 | `RoutineEditorColumnsTest` (the open dialog survives recreation; the card's buttons and the dialog's content at 130% with four and five columns); by hand: the process killed with the dialog open, the dialog and the draft came back |
+| A new signed release installs over 1.0 and over 1.1 with routines, planned values, finished workouts and a workout in progress intact | SAN-200 | `scripts/verify-upgrade.py --to ~/setlist-release/Setlist-1.2.170.apk`: OK from `Setlist-1.0.125.apk` and, with `--from`, from `Setlist-1.1.157.apk` |
+| Full test suite passes on main; `docs/STATUS.md` begins with DONE | SAN-200 | `scripts/check.sh` on `main`: OK, 516 emulator tests, 0 failures; this file |
+
+Both issues went through the merge gate of `docs/WORKFLOW.md`: the full suite on the branch after rebasing on `main`, new tests, the feature run on the headless emulator by the lead, every acceptance criterion ticked on the issue, a PASS from the independent reviewer, and the docs updated.
+
+How M8 was verified, beyond the test suite:
+
+- `scripts/verify-upgrade.py --to ~/setlist-release/Setlist-1.2.170.apk`, from 1.0 and from 1.1. From 1.1 the released app is given two routines with planned values (60 × 8 and 62.5 × 6 for Bench Press; a run of 1.00 in 5:00, the speed calculated), a finished workout and a workout started from a routine. After the update the routines' sheets read the same, the workout in progress still shows its typed values and its plan, and Edit columns adds an Incline column to the run that takes a planned value.
+- `scripts/verify-force-stop.py` on the release build: typed values, the note, the timer, a routine's planned values and the workout started from it survive a force stop.
+- By hand on the emulator, with screenshots on SAN-199 and SAN-200: a routine with a run; Incline added with Edit columns and planned; a column removed and added back with its values; the routine started and its sets logged with one tap each; the editor and the dialog at 130% font size.
+- The independent reviewer sent the editor change back once: saving the routine in the instant after re-adding a column could have stored empty over that column's stored planned value. Save and Edit columns now wait until the editor has caught up with the change.
+
+Product and design choices made in M8 (decision 0018):
+
+- Edit columns is a button on each card, not a menu entry.
+- The columns dialog's Save applies at once to the exercise everywhere, as in a workout; leaving the editor without saving the routine does not undo it.
 - A value typed and then hidden by removing its column is saved with the routine and comes back with the column.
-
-The 1.1 report as written when it was finished: Version 1.1 (milestone M7, planned values in routines) is finished on top of the released version 1.0. Every milestone checklist item in `docs/PRD.md` (M0 to M7) that an agent can do is merged to `main` through the merge gate, and the full test suite passes on `main` (2026-11-29: unit tests, lint, the no-INTERNET check and 492 emulator tests, 0 failures; run on 18d1047, the last commit that changes code, and again on the head of `main` after the documentation commits that follow it). The signed app file is `~/setlist-release/Setlist-1.1.157.apk`; it installs over the 1.0 that is on the phone and keeps everything.
+- A column change on its own is not an unsaved change of the routine.
+- The version name is now `1.2.<number>`. No change to the database or the backup format.
 
 ## Version 1.1 (M7): planned values in routines
 
@@ -83,7 +109,7 @@ Released 2026-11-28 as `~/setlist-release/Setlist-1.0.125.apk` (commit f3dea2d; 
 Setlist, as the PRD describes it: a fully offline workout logger for one Pixel phone.
 
 - Workout logging with each exercise's own columns, placeholders from last time, tick to fill, calculated distance, duration and speed, notes, drag to reorder, a rest timer, an ongoing notification. Everything typed survives the app being killed.
-- A library of 65 exercises with search, categories and recents; custom exercises; Edit columns from the workout screen.
+- A library of 65 exercises with search, categories and recents; custom exercises; Edit columns from the workout screen and, since 1.2, from the routine editor.
 - Routines with every set planned ahead (1.1), History by month with editable workout details, Save as routine, Repeat workout.
 - Progress: workouts and time per week, a trend line per exercise, a graph per exercise with metric and range.
 - Personal records with badges and confetti, the weekly streak, a summary after each workout with a comparison line, the 20:00 reminder.
@@ -91,31 +117,31 @@ Setlist, as the PRD describes it: a fully offline workout logger for one Pixel p
 
 ## How to get it onto the phone
 
-The signed app file is `~/setlist-release/Setlist-1.1.157.apk` (built from commit 18d1047). If version 1.0 is already on the phone, install this file over it the same way (do not uninstall first): workouts, routines and a workout in progress are kept. To build a fresh one, run `scripts/release.sh` from `main`. `README.md` has the steps for installing by USB and by sending the file to the phone, and for updating later.
+The signed app file is `~/setlist-release/Setlist-1.2.170.apk` (built from commit fad0fc5). If version 1.0 or 1.1 is already on the phone, install this file over it the same way (do not uninstall first): workouts, routines with their planned values and a workout in progress are kept. To build a fresh one, run `scripts/release.sh` from `main`. `README.md` has the steps for installing by USB and by sending the file to the phone, and for updating later.
 
 ## For the owner (PRD section 7; none of these blocked the build)
 
 1. **Copy `~/setlist-release/` to a safe place.** It holds the signing key (`setlist.jks`, `keystore.properties`). Without it, a future version cannot update the installed app; the way out would be Export backup, uninstall, install, Import backup.
-2. Install the app file on the Pixel following `README.md`. For the update to 1.1: Export backup on the phone first (Settings), then install `Setlist-1.1.157.apk` over the installed app.
+2. Install the app file on the Pixel following `README.md`. For the update to 1.2: Export backup on the phone first (Settings), then install `Setlist-1.2.170.apk` over the installed app.
 3. One pass on the real phone, for what a headless emulator cannot show:
    - The rest timer's vibration at zero with the phone locked or in a pocket (the emulator's log shows the vibration played with alarm usage, but nobody felt it).
    - The haptic tick and the confetti when a set breaks a record.
    - Scrolling History and Progress once there is real data (the emulator draws in software, so its frame times say nothing; cold start measured 0.3 to 0.7 s with 500 workouts).
-   - A look at each screen in the hand, in light and dark. New in 1.1: the routine editor's table with the keyboard open, and the routine's sheet.
+   - A look at each screen in the hand, in light and dark. New in 1.1: the routine editor's table with the keyboard open, and the routine's sheet. New in 1.2: Edit columns on a routine's exercise card, and its dialog.
 4. Feedback after a week comes in as "Product change: ..." messages: the PRD is updated first, then issues are created.
 
 ## How it was verified
 
-- `scripts/check.sh` on `main`: unit tests, lint, debug build, the no-INTERNET check on the merged manifests, and the emulator tests on a headless emulator (420 for 1.0, 492 for 1.1).
+- `scripts/check.sh` on `main`: unit tests, lint, debug build, the no-INTERNET check on the merged manifests, and the emulator tests on a headless emulator (420 for 1.0, 492 for 1.1, 516 for 1.2).
 - `scripts/verify-force-stop.py`: typed values, the workout note and the timer survive a force stop.
-- `scripts/verify-upgrade.py`: a newer release installs over an older one with a finished workout, a routine and a workout in progress intact (since 1.1 it starts from the released 1.0 file).
+- `scripts/verify-upgrade.py`: a newer release installs over an older one with a finished workout, routines and a workout in progress intact (it starts from the released 1.0 file, or from the file given with `--from`; from 1.1 or later it also plans values and checks them).
 - `scripts/release.sh`: the release is signed with the pinned key and asks for no internet permission.
 - By hand on the emulator (steps and screenshots at default and 130% font scale are on each tracker issue): every screen; the 20:00 reminder with the clock set to 19:59; the rest timer in the background; export and import through the system file picker; a real restart of the emulator (the reminder alarm and the workout notification came back without opening the app); 500 workouts and 20,000 sets imported and browsed.
 - Every merged branch was reviewed by an independent reviewer agent; several were sent back first (import during a workout, the rest timer's background vibration, the summary's Done button under the navigation bar, catch-up reminders, drag reorder twice).
 
 ## Known limits and choices worth knowing
 
-All decisions are in `docs/decisions/` (0001 to 0017). The ones a user might notice:
+All decisions are in `docs/decisions/` (0001 to 0018). The ones a user might notice:
 
 - The 20:00 reminder is decided once, when the alarm fires. If the phone is off at 20:00 there is none that day.
 - A backup does not carry three phone-specific settings (reminder bookkeeping, whether the notification permission was asked) or a running rest timer.
@@ -124,7 +150,8 @@ All decisions are in `docs/decisions/` (0001 to 0017). The ones a user might not
 - A record celebrates when its set is ticked; unticking and ticking again celebrates again. With system animations switched off there is no confetti, only the haptic tick.
 - In a workout, a greyed third of distance, time and speed is worked out again when the set is ticked. If he typed one of the three himself, the logged third follows what he typed, not the greyed number (as in 1.0).
 - An unsaved draft in the routine editor survives rotation and the system closing the app in the background. It does not survive a force stop or swiping the app away from the recent apps: nothing is stored until Save.
-- If an exercise's columns are changed from a workout while that exercise's routine is open in the editor, leaving the editor may ask about unsaved changes although nothing visible changed.
+- In the routine editor, a planned value that he empties and whose column he then removes is not remembered as emptied: the old value shows again if the column is added back.
+- For an instant after the columns dialog's Save (and when the editor opens or comes back to the front), the routine's Save and Edit columns are greyed while the editor catches up.
 - The release is not shrunk (about 28 MB) so that it is exactly the code the tests ran.
 - Design references: Mobbin needs a paid plan, so the screens follow the PRD and Material 3 (decision 0006).
 
@@ -133,7 +160,7 @@ All decisions are in `docs/decisions/` (0001 to 0017). The ones a user might not
 - Product changes: update `docs/PRD.md` first, then create issues in the tracker and run the loop in `docs/WORKFLOW.md`.
 - Commands are in `CLAUDE.md`. The two headless emulators are stopped; `scripts/emulator.sh start` brings them back (`setlist_lead` = emulator-5554 for hands-on, `setlist_test` = emulator-5556 for automated tests).
 - A schema change needs a new database version, a `Migration` and a migration test; the backup format then needs a new version, an upgrade step in `BackupUpgrade` and a frozen sample (the database and the backup format are both at version 2; decision 0016 shows the whole path).
-- Before a release, run `scripts/verify-upgrade.py`: it installs the new build over the released 1.0 file. Once 1.1 is on the phone, point it at `Setlist-1.1.157.apk` with `--from` as well, so the update from what is really installed is checked.
+- Before a release, run `scripts/verify-upgrade.py` twice: as it is (from the released 1.0 file) and with `--from` the newest released file (`Setlist-1.2.170.apk` after this release), so the update from what is really installed is checked.
 - The next release must come from `scripts/release.sh` on a clean `main` with the same key; the script refuses any other key.
 
 ## Blockers
@@ -142,7 +169,7 @@ None.
 
 ## Tracker
 
-Linear project "BetterHevy" (team SAN): https://linear.app/sandyyin/project/betterhevy-7ddf3ccaa41d. Milestones M0 to M7. Every M0 to M6 issue is Done with its merge commit, and UI issues carry the steps run by hand and screenshots. M7 has SAN-194 to SAN-198, all Done, each with its merge commit, the steps run by hand and, for the screens, screenshots at default and 130% font size.
+Linear project "BetterHevy" (team SAN): https://linear.app/sandyyin/project/betterhevy-7ddf3ccaa41d. Milestones M0 to M8. Every M0 to M6 issue is Done with its merge commit, and UI issues carry the steps run by hand and screenshots. M7 has SAN-194 to SAN-198 and M8 has SAN-199 and SAN-200, all Done, each with its merge commit, the steps run by hand and, for the screens, screenshots at default and 130% font size.
 
 ## Machine state
 
